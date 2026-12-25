@@ -9,6 +9,7 @@
 
 import type { AnimalKind } from "../../../src/world/animals";
 import { Figure, type Finish, Frame, type Paint, type Vec, mix } from "../figure";
+import { INK } from "../ink";
 import { length, noise } from "../noise";
 import type { Color } from "../voxel";
 
@@ -40,8 +41,9 @@ function facePaint(base: Paint, [ef, er, eu]: Vec, size: number, blush = false):
   return (f, r, u) => {
     const [x, y] = [f - ef, u - eu];
     if (Math.abs(r) > er) {
-      if (length(x - size * 0.25, y - size * 0.4) < size * 0.36) return 0xffffff;
-      if (length(x, y * 0.85) < size) return 0x3a2c36;
+      // White round a pupil that looks where it is going; the smallest have only the pupil.
+      if (size > 0.4 && length(x - size * 0.35, y) < size * 0.68) return INK;
+      if (length(x, y * 0.8) < size * (size > 0.4 ? 1.35 : 1)) return size > 0.4 ? 0xfffdf6 : INK;
       if (blush && length(x - 0.3, y + size * 2) < size * 0.9)
         return rosy(typeof base === "function" ? base(f, r, u) : base);
     }

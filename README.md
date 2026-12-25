@@ -110,7 +110,9 @@ A tile is 128 x 64 pixels. Models are written in units, 32 to a tile, and drawn
 at `DETAIL` voxels to each (`src/world/iso.ts`). People
 are the exception: a face needs finer work than blocks allow, so they are smooth
 shapes (`figure.ts`, `models/people.ts`) drawn from the same direction into the
-same sort of sprite. To
+same sort of sprite. The look is that of a French humour comic: a dark line
+round everything, three flat tones and strong colours. Both renderers take all
+of that from `ink.ts`, so it is changed in one place. To
 add a thing: write its model in `tools/assets/models/`, name it in
 `tools/assets/jobs.ts`, run `bun run assets`, and commit what changes in
 `public/`.

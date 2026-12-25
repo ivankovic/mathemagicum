@@ -116,7 +116,7 @@ void main() {
   color = tint.a > 0.0 ? tint : vec4(own.rgb * light, 1.0);
 }`;
 
-export const SEA = [0x4a / 255, 0xa3 / 255, 0xc8 / 255] as const;
+export const SEA = [0x42 / 255, 0xa6 / 255, 0xcf / 255] as const;
 const SHADOW = [0.09, 0.07, 0.25, 0.3] as const;
 const GHOST = [0.86, 0.8, 1, 0.5] as const;
 

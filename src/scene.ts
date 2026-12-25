@@ -65,8 +65,12 @@ export function buildScene(world: World, atlas: Atlas): Scene {
       else lay(`grass.${patch}`, tile.level);
       const kinds = [world.corner(col, row), world.corner(col + 1, row)];
       kinds.push(world.corner(col, row + 1), world.corner(col + 1, row + 1));
+      // Open ground differs from tile to tile; setts all follow on from each other.
       for (const { kind, mask } of layersOf(kinds.map((k) => k.charAt(0)).join("")))
-        lay(`ground.${kind}.${mask}`, tile.level);
+        lay(
+          `ground.${kind}.${mask}${mask === 15 && kind !== "paved" ? `.${patch}` : ""}`,
+          tile.level,
+        );
       if (tile.kind === "stairs") lay(`stairs.${tile.towards === "-x" ? 0 : 1}`, tile.level);
 
       layCliffs();

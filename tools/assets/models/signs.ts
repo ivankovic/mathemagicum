@@ -3,11 +3,11 @@
 
 /** Pictures that are not things: runes, bubbles, marks. Drawn flat, facing the player. */
 
+import { INK } from "../ink";
 import { length } from "../noise";
 import { type Color, MID, Model, type Sprite, VOXEL, picture } from "../voxel";
 
 const GOLD = 0xf6cf5a;
-const INK = 0x3b2a5c;
 
 const segment = (x: number, y: number, ax: number, ay: number, bx: number, by: number) => {
   const [dx, dy] = [bx - ax, by - ay];

@@ -12,6 +12,7 @@
  * A figure has its own axes: `f` forward, `r` to its right, `u` up.
  */
 
+import { AROUND, WITHIN, inked, toneOf, vivid } from "./ink";
 import { type Color, DEPTH_ZERO, SUN, type Sprite } from "./voxel";
 
 export type Vec = readonly [number, number, number];
@@ -196,8 +197,16 @@ function distance(parts: readonly Part[], f: number, r: number, u: number): numb
   return best;
 }
 
-/** Light falls in this many steps, few enough to belong with everything else in the game. */
-const STEPS = 9;
+/** People are what is looked at, so their colours are stronger than the world's. */
+const STRONG = 1.3;
+
+/**
+ * Depths are kept as whole numbers, this many to a unit. As fractions, Bun 1.4
+ * now and then reads one back as not a number while it changes over to faster
+ * code, and then no two drawings are alike.
+ */
+const FINE = 256;
+const NOTHING = -1e9;
 
 /** The figure seen from where the game is seen, turned `angle` from +x towards +y. */
 export interface Showing {
@@ -244,7 +253,7 @@ export function renderFigure(
   const bottom = Math.ceil(Math.max(...seen.map((s) => s.y + s.reach * downBy))) + 1;
   const [width, height] = [right - left, bottom - top];
   const rgb = new Float64Array(width * height * 3);
-  const depth = new Float64Array(width * height).fill(-1e6);
+  const depth = new Int32Array(width * height).fill(NOTHING);
 
   const light = (f: number, r: number, u: number, near: readonly Part[]): Vec => {
     const part = nearest as Part;
@@ -287,7 +296,8 @@ export function renderFigure(
     const sky = 0.5 + 0.5 * nu;
     const direct = Math.max(0, facing * 0.8 + 0.2) * clear;
     const raw = (0.4 + 0.22 * sky) * mix(0.62, 1, Math.max(0, Math.min(1, open))) + 0.5 * direct;
-    const level = Math.round(Math.min(1, raw) * STEPS) / STEPS;
+    // Faces are never lost in the shade of a hat.
+    const level = Math.max(toneOf(raw), part.skin ? 0.62 : 0);
     const spot = part.frame ? part.frame.into(f, r, u) : ([f, r, u] as const);
     const color = typeof part.paint === "function" ? part.paint(...spot) : part.paint;
     const [dr, dg, db] = part.skin ? [0.8, 0.62, 0.6] : [0.56, 0.52, 0.68];
@@ -341,7 +351,7 @@ export function renderFigure(
           }
           if (hits < 2) continue;
           const at = px + width * py;
-          depth[at] = front;
+          depth[at] = Math.floor(front * FINE);
           for (let i = 0; i < 3; i++) rgb[at * 3 + i] = (sum[i] ?? 0) / hits;
         }
     }
@@ -354,18 +364,18 @@ const COARSE = 6;
 /** Its outline drawn, softly and in its own colours, and all that is empty cut away. */
 function finish(
   rgb: Float64Array,
-  depth: Float64Array,
+  depth: Int32Array,
   width: number,
   height: number,
   left: number,
   top: number,
 ): Sprite {
   const at = (x: number, y: number) =>
-    x < 0 || y < 0 || x >= width || y >= height ? -1e6 : (depth[x + width * y] ?? 0);
+    x < 0 || y < 0 || x >= width || y >= height ? NOTHING : (depth[x + width * y] ?? NOTHING);
   let [x0, y0, x1, y1] = [width, height, -1, -1];
   for (let y = 0; y < height; y++)
     for (let x = 0; x < width; x++) {
-      if (at(x, y) < -1e5) continue;
+      if (at(x, y) === NOTHING) continue;
       x0 = Math.min(x0, x);
       x1 = Math.max(x1, x);
       y0 = Math.min(y0, y);
@@ -382,19 +392,18 @@ function finish(
     for (let x = 0; x < w; x++) {
       const [px, py] = [x + x0, y + y0];
       const own = at(px, py);
-      if (own < -1e5) continue;
+      if (own === NOTHING) continue;
       const farthest = Math.min(at(px - 1, py), at(px + 1, py), at(px, py - 1), at(px, py + 1));
-      const k = farthest < -1e5 ? 0.56 : own - farthest > 4 ? 0.82 : 1;
+      const line = farthest === NOTHING ? AROUND : own - farthest > 3 * FINE ? WITHIN : 0;
       const [from, to] = [(px + width * py) * 3, x + w * y];
-      for (let i = 0; i < 3; i++) {
-        const tint = k < 1 && i === 2 ? k * 1.12 : k;
+      const strong = vivid(rgb[from] ?? 0, rgb[from + 1] ?? 0, rgb[from + 2] ?? 0, STRONG);
+      for (const i of [0, 1, 2] as const)
         out.rgba[to * 4 + i] = Math.min(
           255,
-          Math.round(((rgb[from + i] ?? 0) * tint) / COARSE) * COARSE,
+          Math.round(inked(strong[i], i, line) / COARSE) * COARSE,
         );
-      }
       out.rgba[to * 4 + 3] = 255;
-      out.depth[to] = Math.floor(own) + DEPTH_ZERO;
+      out.depth[to] = Math.floor(own / FINE) + DEPTH_ZERO;
     }
   return out;
 }

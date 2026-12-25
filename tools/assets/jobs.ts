@@ -114,7 +114,12 @@ export function jobs(): Job[] {
     }
   for (let mask = 1; mask < 16; mask++)
     for (const kind of ["dirt", "sand", "paved", "rock", "frost"] as const)
-      add(`ground.${kind}.${mask}`, () => ground.overlay(kind, mask), { light: "flat" });
+      if (mask < 15 || kind === "paved")
+        add(`ground.${kind}.${mask}`, () => ground.overlay(kind, mask), { light: "flat" });
+  for (const kind of ["dirt", "sand", "rock", "frost"] as const)
+    for (let y = 0; y < PATCH; y++)
+      for (let x = 0; x < PATCH; x++)
+        add(`ground.${kind}.15.${x}.${y}`, () => ground.open(kind, x, y), { light: "flat" });
   add("soil", () => ground.soil(), { light: "hard" });
   for (const side of [0, 1] as const) {
     add(`stairs.${side}`, () => ground.stairs(side), { light: "hard" });

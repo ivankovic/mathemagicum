@@ -16,6 +16,7 @@
  */
 
 import { DETAIL } from "../../src/world/iso";
+import { AROUND, WITHIN, inked, toneOf, vivid } from "./ink";
 import { length } from "./noise";
 
 export type Color = number;
@@ -52,7 +53,7 @@ export interface Sprite {
 export interface RenderOptions {
   /** `soft` lights by the local shape; `hard` by which face is showing; `flat` not at all. */
   light?: "soft" | "hard" | "flat";
-  /** Darken the silhouette, so a thing reads against ground of its own colour. */
+  /** Draw the line all round it. Without, there are only the lines inside it: it joins on to others. */
   outline?: boolean;
   /** Let the model throw shadows on itself. On unless said otherwise. */
   shadows?: boolean;
@@ -220,12 +221,15 @@ export function shrunk(m: Model, by: number): Model {
   });
 }
 
+/** How much stronger the world's colours are than they are written. */
+const STRONG = 1.12;
+
 /** Shadows lean violet and lights lean warm: a plain multiply looks like dirt. */
 function shade(color: Color, light: number): [number, number, number] {
-  const level = Math.round(Math.max(0, Math.min(1, light)) * 7) / 7;
+  const level = toneOf(light);
   const channel = (shift: number, dark: number, bright: number) =>
     Math.min(255, Math.round(((color >> shift) & 255) * (dark + (bright - dark) * level)));
-  return [channel(16, 0.36, 1.1), channel(8, 0.34, 1.07), channel(0, 0.54, 0.98)];
+  return [channel(16, 0.4, 1.07), channel(8, 0.37, 1.06), channel(0, 0.52, 1)];
 }
 
 /** Where the shape round a voxel is felt: wide enough that a surface is not all steps. */
@@ -333,8 +337,9 @@ export function render(m: Model, options: RenderOptions = {}): Sprite {
     rgb.set(shade(color, value), pixel * 3);
   }
 
-  if (outline) {
-    const before = rgb.slice();
+  for (let at = 0; at < rgb.length; at += 3)
+    rgb.set(vivid(rgb[at] ?? 0, rgb[at + 1] ?? 0, rgb[at + 2] ?? 0, STRONG), at);
+  if (light !== "flat") {
     const depthAt = (px: number, py: number) =>
       px < 0 || py < 0 || px >= width || py >= height ? -1e6 : (nearest[px + width * py] ?? 0);
     for (let py = 0; py < height; py++)
@@ -347,11 +352,10 @@ export function render(m: Model, options: RenderOptions = {}): Sprite {
           depthAt(px, py - 1),
           depthAt(px, py + 1),
         );
-        const k = farthest < -1e5 ? 0.5 : own - farthest > 9 * DETAIL ? 0.74 : 1;
+        const alone = farthest < -1e5;
+        const line = alone ? (outline ? AROUND : 0) : own - farthest > 6 * DETAIL ? WITHIN : 0;
         const at = (px + width * py) * 3;
-        rgb[at] = (before[at] ?? 0) * k;
-        rgb[at + 1] = (before[at + 1] ?? 0) * k;
-        rgb[at + 2] = (before[at + 2] ?? 0) * Math.min(1, k * 1.15);
+        for (let i = 0; line && i < 3; i++) rgb[at + i] = inked(rgb[at + i] ?? 0, i, line);
       }
   }
   return trim({ width, height, left, top, nearest, rgb });

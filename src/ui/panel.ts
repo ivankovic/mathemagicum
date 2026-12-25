@@ -330,7 +330,7 @@ export class Panels {
         const angle = ((hour + ahead) / 6) * Math.PI;
         const [x, y] = [180 + Math.sin(angle) * 146, 180 - Math.cos(angle) * 146];
         const sky = night(hour + ahead) ? "moon" : "sun";
-        inside += `<g class="pick" role="button" aria-label="${((hour + ahead - 1) % 12) + 1}" data-id="${ahead}">${dot(x, y, 26, "#fffaf0", 'stroke="#3b2a5c" stroke-width="2.5"')}<image href="${this.atlas.url(sky)}" x="${x - 18}" y="${y - 18}" width="36" height="36"/></g>`;
+        inside += `<g class="pick" role="button" aria-label="${((hour + ahead - 1) % 12) + 1}" data-id="${ahead}">${dot(x, y, 26, "#fffaf0", 'stroke="#2e2140" stroke-width="2.5"')}<image href="${this.atlas.url(sky)}" x="${x - 18}" y="${y - 18}" width="36" height="36"/></g>`;
       }
       sheet.innerHTML = `<header>${this.img("rune.clock")}</header>${svg(360, 360, inside)}`;
       this.picks(sheet, (id) => finish(Number(id)));

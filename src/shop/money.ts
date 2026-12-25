@@ -62,7 +62,7 @@ export function coin(x: number, y: number, value: number): string {
   const kind = COINS.indexOf(value as (typeof COINS)[number]);
   const r = 18 + kind * 1.6;
   const ring = `fill="none" stroke="rgb(59 42 92 / 0.35)" stroke-width="1.5"`;
-  return `<circle cx="${x}" cy="${y}" r="${r}" fill="${METAL[kind] ?? "#a994ee"}" stroke="#3b2a5c" stroke-width="2.5"/><circle cx="${x}" cy="${y}" r="${r - 4}" ${ring}/>${text(x, y + 1, value, value > 99 ? 16 : 20)}`;
+  return `<circle cx="${x}" cy="${y}" r="${r}" fill="${METAL[kind] ?? "#a994ee"}" stroke="#2e2140" stroke-width="2.5"/><circle cx="${x}" cy="${y}" r="${r - 4}" ${ring}/>${text(x, y + 1, value, value > 99 ? 16 : 20)}`;
 }
 
 /** How much is this? The hint counts on from coin to coin, and stops before the last. */

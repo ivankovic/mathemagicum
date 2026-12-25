@@ -26,9 +26,9 @@ const GLOOM = [0.42, 0.24, 0.2] as const;
 
 /** What each kind of ground is on the map, taking turns at each step up a hill. */
 const ON_MAP: Record<Ground, readonly [string, string]> = {
-  grass: ["#74b454", "#5c9a48"],
-  dirt: ["#c7a372", "#c7a372"],
-  sand: ["#ead9a6", "#ead9a6"],
+  grass: ["#70ba49", "#5ba33e"],
+  dirt: ["#d2a164", "#d2a164"],
+  sand: ["#f6e0a2", "#f6e0a2"],
   paved: ["#a9a39c", "#a9a39c"],
   rock: ["#9a8d82", "#857a71"],
   frost: ["#f5f9fb", "#d9e4ec"],
@@ -43,9 +43,9 @@ function drawMap(world: World): string {
   for (let row = 0; row < world.size; row++)
     for (let col = 0; col < world.size; col++) {
       const tile = world.tile(col, row);
-      if (tile.kind === "water") ink.fillStyle = "#4aa3c8";
+      if (tile.kind === "water") ink.fillStyle = "#42a6cf";
       else if (tile.kind === "bridge") ink.fillStyle = "#a67c4e";
-      else if (tile.kind === "stairs") ink.fillStyle = "#c7a372";
+      else if (tile.kind === "stairs") ink.fillStyle = "#d2a164";
       else {
         const [light, dark] = ON_MAP[world.corner(col, row)];
         ink.fillStyle = tile.level % 2 || light === dark ? light : dark;

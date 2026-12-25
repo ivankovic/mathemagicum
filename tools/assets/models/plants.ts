@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Marko Ivankovic
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-import { grain, hash, length, noise } from "../noise";
+import { INK } from "../ink";
+import { hash, length, noise } from "../noise";
 import { type Color, MID, Model, VOXEL } from "../voxel";
 
 type Blob = readonly [x: number, y: number, z: number, radius: number];
@@ -11,10 +12,9 @@ function crown(m: Model, blobs: readonly Blob[], colors: readonly Color[], seed:
   return m.mould((x, y, z) => {
     for (const [i, [bx, by, bz, r]] of blobs.entries()) {
       if (length(x - bx, y - by, (z - bz) * 1.12) > r + 2) continue;
-      const bump =
-        (noise(x + 64, y + 64, z, 3, seed) - 0.5) * 3.6 + (grain(x, y, z, seed + 2) - 0.5) * 1.2;
+      const bump = (noise(x + 64, y + 64, z, 4, seed) - 0.5) * 3.4;
       if (length(x - bx, y - by, (z - bz) * 1.12) > r + bump) continue;
-      const tone = noise(x + 64, y + 64, z, 5, seed + 1) * 0.75 + hash(x, y, z, seed) * 0.25;
+      const tone = noise(x + 64, y + 64, z, 7, seed + 1);
       return (
         colors[Math.min(colors.length - 1, Math.floor(tone * colors.length + (i % 2) * 0.3))] ?? 0
       );
@@ -35,7 +35,7 @@ function trunk(
     if (z < 0 || z >= height) return null;
     const flare = Math.max(0, 3 - z) * 0.7;
     if (length(x - lean * z, y + lean * z) > radius + flare) return null;
-    return grain(x, y, z >> 3, 21) > 0.65 ? colors[1] : colors[0];
+    return Math.sin(Math.atan2(y, x) * 5 + z * 0.12) > 0.8 ? colors[1] : colors[0];
   });
 }
 
@@ -201,8 +201,8 @@ export function pine(variety: number): Model {
     const angle = Math.atan2(y, x) + variety;
     const ragged = Math.sin(angle * 7 + z * 0.2) * 1.1 * Math.min(1, taper * 2);
     if (length(x, y) > Math.max(0.6, radius + ragged)) return null;
-    const tone = hash(x, y, z, 25 + variety);
-    return tone > 0.66 ? colors[0] : tone > 0.3 ? colors[1] : colors[2];
+    // Lightest along the fringe of each tier, and dark up under the next.
+    return layer < deep * 0.3 ? colors[0] : layer < deep * 0.75 ? colors[1] : colors[2];
   });
 }
 
@@ -533,8 +533,10 @@ export function greatTree(): Model {
     const [forward, across] = [(x + y) * Math.SQRT1_2, (x - y) * Math.SQRT1_2];
     if (forward > 5) {
       const eye = length(Math.abs(across) - 4.4, (z - 33) * 0.8);
-      if (eye < 1.1) return 0xfff6cf;
-      if (eye < 2.7) return 0x33231c;
+      const pupil = length(Math.abs(across) - 3.6, (z - 32.5) * 0.8);
+      if (pupil < 1.2) return INK;
+      if (eye < 2.9) return 0xfffdf6;
+      if (eye < 3.5) return 0x4b3222;
       if (Math.abs(z - (23 + across * across * 0.09)) < 1.1 && Math.abs(across) < 5)
         return 0x33231c;
       if (
@@ -542,7 +544,7 @@ export function greatTree(): Model {
         Math.abs(Math.abs(across) - 4.4) < 3
       )
         return 0x5a3d2a;
-      if (length(across, z - 28.5) < 1.9) return 0x9a7049;
+      if (length(across, z - 27.5) < 2.6) return 0xb98457;
     }
     return hash(Math.round(angle * 13 + Math.sin(z * 0.15)), z >> 4, 0, 93) > 0.55
       ? 0x7f5a3b

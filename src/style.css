@@ -2,10 +2,10 @@
    SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 */
 
 :root {
-  --ink: #3b2a5c;
-  --paper: #f7ebcb;
-  --edge: #8c5f3c;
-  --gold: #f6cf5a;
+  --ink: #2e2140;
+  --paper: #fdf1cd;
+  --edge: #261e2c;
+  --gold: #fbcb3d;
   font-family: ui-rounded, "SF Pro Rounded", "Nunito", "Segoe UI", system-ui, sans-serif;
   color: var(--ink);
 }
@@ -15,7 +15,7 @@ body {
   margin: 0;
   height: 100%;
   overflow: hidden;
-  background: #4aa3c8;
+  background: #42a6cf;
 }
 
 canvas {
@@ -144,7 +144,7 @@ nav button.unknown img {
 
 .basket section {
   padding-left: 12px;
-  border-left: 2px solid rgb(140 95 60 / 0.35);
+  border-left: 2px solid rgb(38 30 44 / 0.35);
 }
 
 .basket section div {
@@ -191,7 +191,7 @@ nav button.unknown img {
 .basket .slot {
   width: 30px;
   height: 30px;
-  border: 2px dashed rgb(140 95 60 / 0.5);
+  border: 2px dashed rgb(38 30 44 / 0.5);
   border-radius: 8px;
 }
 
@@ -567,7 +567,7 @@ h2 {
 
 .sell {
   padding-bottom: 12px;
-  border-bottom: 3px dashed rgb(140 95 60 / 0.4);
+  border-bottom: 3px dashed rgb(38 30 44 / 0.4);
 }
 
 .shop .sell button,

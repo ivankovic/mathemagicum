@@ -6,7 +6,7 @@
 import { DETAIL } from "../../../src/world/iso";
 import { PATCH, layersOf } from "../../../src/world/terrain";
 import type { Ground } from "../../../src/world/world";
-import { grain, hash, noise } from "../noise";
+import { hash, length, noise } from "../noise";
 import { type Color, MID, Model, UNLIT, VOXEL } from "../voxel";
 
 export const TILE = 32;
@@ -19,25 +19,25 @@ const SPAN = TILE * PATCH;
 const pick = (colors: readonly Color[], t: number): Color =>
   colors[Math.max(0, Math.min(colors.length - 1, Math.floor(t * colors.length)))] ?? 0;
 
-const GRASS = [0x5c9a48, 0x68a84e, 0x74b454, 0x80be5a] as const;
-const DIRT = [0xb08a5c, 0xbd9767, 0xc7a372] as const;
-const SAND = [0xe2cf98, 0xead9a6, 0xf0e2b4] as const;
-const ROCK = [0x8c8078, 0x9a8d82, 0xa89b8d] as const;
+const GRASS = [0x5f9f45, 0x74b651, 0x7fc058] as const;
+const DIRT = [0xcda26b, 0xd5ac76] as const;
+const SAND = [0xf3e0a8, 0xf8e9ba] as const;
+const ROCK = [0x9a8d84, 0xab9e92] as const;
 type Laid = Exclude<Ground, "grass">;
 const LAID: Record<Laid, { colors: readonly Color[]; rim: Color }> = {
-  dirt: { colors: DIRT, rim: 0x94724c },
-  sand: { colors: SAND, rim: 0xcfc184 },
-  paved: { colors: [0xa9a39c, 0xb5afa7, 0xc1bbb2], rim: 0x8b857e },
-  rock: { colors: [0x958c86, 0xa19890, 0xada49b], rim: 0x857c70 },
-  frost: { colors: [0xdfe8f0, 0xe9f0f5, 0xf5f9fb], rim: 0xc3d2de },
+  dirt: { colors: DIRT, rim: 0x7d5838 },
+  sand: { colors: SAND, rim: 0xb89a5e },
+  paved: { colors: [0xa9a39c, 0xb5afa7, 0xc1bbb2], rim: 0x6d6670 },
+  rock: { colors: [0xa59a92, 0xaea39b], rim: 0x6d6464 },
+  frost: { colors: [0xeaf1f8, 0xf6fafc], rim: 0x9fb3c8 },
 };
 
 /** Setts in rows, each a little its own colour, with joints between them. */
 function sett(x: number, y: number): Color {
   const row = Math.floor(y / 8);
   const along = x + (row % 2) * 4;
-  if (y % 8 < VOXEL || along % 8 < VOXEL) return 0x8d8780;
-  const tone = hash(Math.floor((along % TILE) / 8), row, 0, 120) * 0.8 + grain(x, y, 0, 121) * 0.2;
+  if (y % 8 < VOXEL || along % 8 < VOXEL) return 0x837b80;
+  const tone = hash(Math.floor((along % TILE) / 8), row, 0, 120);
   return pick(LAID.paved.colors, tone);
 }
 
@@ -47,13 +47,20 @@ function tile(fn: (x: number, y: number) => Color | null): Model {
 
 /** Grass, in voxels of the whole repeating pattern. */
 function grassAt(x: number, y: number): Color {
-  const broad = noise(x, y, 0, 16, 1, SPAN / 16);
-  const fine = noise(x, y, 0, 4, 2, SPAN / 4);
-  const small = noise(x, y, 0, 1, 4, SPAN);
-  const tone = 0.58 * broad + 0.3 * fine + 0.12 * small;
-  // Blades: a short fleck along the screen's vertical, lighter than its patch.
-  const blade = [0, 1, 2].some((i) => grain(x - i * VOXEL, y - i * VOXEL, 0, 3) > 0.991);
-  return pick(GRASS, tone * 1.1 - 0.05 + (blade ? 0.25 : 0));
+  // Here and there three strokes of the pen, standing for all the rest of it.
+  const cell = 16;
+  const [col, row] = [Math.floor(x / cell), Math.floor(y / cell)];
+  const cells = SPAN / cell;
+  if (hash(col % cells, row % cells, 0, 3) > 0.72) {
+    const [cx, cy] = [col * cell + 8 + MID, row * cell + 8 + MID];
+    // Across the screen, and up it.
+    const [across, up] = [(x - y - cx + cy) / 2, (cx + cy - x - y) / 2];
+    for (const lean of [-1, 0, 1])
+      if (up >= 0 && up < 3 - Math.abs(lean) && Math.abs(across - lean * (1 + up * 0.5)) < 0.3)
+        return GRASS[0];
+  }
+  const tone = 0.7 * noise(x, y, 0, 16, 1, SPAN / 16) + 0.3 * noise(x, y, 0, 8, 2, SPAN / 8);
+  return tone > 0.56 ? GRASS[2] : GRASS[1];
 }
 
 export function grass(px: number, py: number): Model {
@@ -77,18 +84,46 @@ function overlayAt(kind: Laid, mask: number, x: number, y: number): Color | null
   if (!mask) return null;
   const { colors, rim } = LAID[kind];
   // People lay stones straighter than paths are trodden.
-  const rough = (noise(x, y, 0, 4, 5, TILE / 4) - 0.5) * (kind === "paved" ? 0.12 : 0.3);
+  const rough = (noise(x, y, 0, 8, 5, TILE / 8) - 0.5) * (kind === "paved" ? 0.1 : 0.34);
   const edge = cover(mask, x, y) + rough - 0.5;
   if (edge < 0) return null;
-  if (edge < 0.07 && mask !== 15) return rim;
+  if (edge < 0.045 && mask !== 15) return rim;
   if (kind === "paved") return sett(x, y);
-  if (kind === "dirt" && hash(x, y, 0, 8) > 0.988) return 0xd8c09a;
-  if (kind === "rock" && hash(x >> 1, y >> 1, 0, 122) > 0.965) return 0x877e78;
-  return pick(colors, noise(x, y, 0, 8, 6, TILE / 8) * 0.7 + grain(x, y, 0, 7) * 0.3);
+  return colors[0] ?? null;
 }
 
 export function overlay(kind: Laid, mask: number): Model {
   return tile((x, y) => overlayAt(kind, mask, x, y));
+}
+
+const PEBBLE: Partial<Record<Laid, Color>> = { dirt: 0xa67a4c, rock: 0x857a76, sand: 0xdcc386 };
+
+/**
+ * A whole tile of open ground, the one at this place in the patch: a paler
+ * patch or two, and pebbles. All of it keeps clear of the sides, where the
+ * tiles beside it may be any others.
+ */
+export function open(kind: Exclude<Laid, "paved">, px: number, py: number): Model {
+  const [plain, pale] = LAID[kind].colors;
+  const own = (i: number, what: number) => hash(px * 7 + i, py, what, 123);
+  const within = (i: number, what: number, room: number) => room + own(i, what) * (TILE - 2 * room);
+  const patches = Array.from({ length: Math.floor(own(0, 0) * 3) }, (_, i) => {
+    const wide = 4 + own(i, 1) * 5;
+    return [within(i, 2, wide * 1.3), within(i, 3, wide * 1.3), wide] as const;
+  });
+  const pebbles = Array.from({ length: Math.floor(own(1, 0) * 4) }, (_, i) => [
+    within(i, 4, 3),
+    within(i, 5, 3),
+  ]);
+  return tile((x, y) => {
+    const pebble = PEBBLE[kind];
+    if (pebble !== undefined)
+      for (const [cx = 0, cy = 0] of pebbles) if (length(x - cx, y - cy) < 0.9) return pebble;
+    const ragged = noise(x + px * TILE, y + py * TILE, 0, 4, 124) * 2.4;
+    return patches.some(([cx, cy, wide]) => length(x - cx, y - cy) + ragged < wide)
+      ? (pale ?? null)
+      : (plain ?? null);
+  });
 }
 
 /** The surface of a tile whose corners are of these kinds, exactly as flat tiles draw it. */
@@ -178,6 +213,8 @@ export function foam(mask: number, px: number, py: number, frame: number): Model
 /** One level of cliff: weathered rock in uneven beds, with turf hanging over the top. */
 export function cliff(mask: number, kinds: string, px: number, py: number): Model {
   const [depth, ground] = [inside(mask, px, py), surface(kinds, px, py)];
+  // There is no turf under the path where it crosses rock.
+  const stony = /[rf]/.test(kinds);
   const m = new Model([0, TILE, 0, TILE, 0, STEP + VOXEL]);
   for (let y = 0; y < TILE; y += VOXEL)
     for (let x = 0; x < TILE; x += VOXEL) {
@@ -186,14 +223,15 @@ export function cliff(mask: number, kinds: string, px: number, py: number): Mode
       const [wx, wy] = [x + px * TILE, y + py * TILE];
       const { color, top } = ground(x, y);
       m.set(x, y, STEP, color | UNLIT);
-      const hang = 2 + noise(wx, wy, 0, 4, 106, SPAN / 4) * 3 + grain(wx, wy, 0, 112) * 1.5;
+      const hang = 2 + noise(wx, wy, 0, 4, 106, SPAN / 4) * 4;
       for (let z = 0; z < STEP; z += VOXEL) {
         if (STEP - z <= hang) {
-          const tone = grain(wx, wy, z, 107);
+          const tone = noise(wx, wy, z, 4, 107, SPAN / 4);
           // Turf hangs over, and so does snow; bare rock has nothing to hang.
           if (top === "frost") m.set(x, y, z, tone > 0.5 ? 0xe9f0f5 : 0xd3dfe9);
-          else if (top === "rock") m.set(x, y, z, tone > 0.5 ? 0xa89b8d : 0x9a8d82);
-          else m.set(x, y, z, pick(GRASS, 0.1 + tone * 0.5));
+          else if (top === "rock" || (top === "dirt" && stony))
+            m.set(x, y, z, tone > 0.5 ? 0xa89b8d : 0x9a8d82);
+          else m.set(x, y, z, pick(GRASS, tone * 0.6));
           continue;
         }
         // Beds dip and swell along the face; the soft ones are worn further back.
@@ -212,10 +250,10 @@ export function cliff(mask: number, kinds: string, px: number, py: number): Mode
 export function soil(): Model {
   return new Model([0, TILE, 0, TILE, 0, 3]).fill((x, y, z) => {
     const ridge = Math.sin(((y + MID) / 8) * Math.PI * 2);
-    // Turned over in ridges, with crumbs on them.
-    const height = 1 + ridge * 1.2 + (grain(x, y, 0, 10) > 0.9 ? 0.5 : 0);
+    // Turned over in ridges.
+    const height = 1 + ridge * 1.2;
     if (z > 0 && z > height) return null;
-    return hash(x, y, z, 9) > 0.8 ? 0x8d6343 : 0x7c5438;
+    return hash(x >> 1, y >> 1, z, 9) > 0.86 ? 0x9a6b46 : 0x85583a;
   });
 }
 
@@ -242,7 +280,7 @@ export function stairs(side: 0 | 1): Model {
     const tread = Math.floor(run / 8);
     if (z > (tread + 1) * 4) return null;
     if (z > (tread + 1) * 4 - 1 && run % 8 < 1) return 0xcdc2b0;
-    return pick(ROCK, 0.45 + 0.5 * hash(across >> 3, tread, 0, 17) + grain(x, y, z, 18) * 0.12);
+    return pick(ROCK, 0.45 + 0.5 * hash(across >> 3, tread, 0, 17));
   });
 }
 

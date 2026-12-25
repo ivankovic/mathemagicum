@@ -293,8 +293,11 @@ export function ship(): Model {
         if (t < 0 || t > 1) continue;
         const reach = wide * (1 - (1 - t) * 0.08);
         const belly = 3 + 7 * Math.sin(t * Math.PI) * (1 - (across / reach) ** 2);
-        if (Math.abs(across) < reach && Math.abs(off - belly) < 0.9)
-          return Math.abs(across % 11) < 0.6 ? 0xe2d6ba : 0xf4ecd8;
+        if (Math.abs(across) < reach && Math.abs(off - belly) < 0.9) {
+          // Shaded by hand: lit by its shape, thin cloth comes out in rings.
+          if (Math.abs(across % 11) < 0.6) return 0xcbbd9c | UNLIT;
+          return (t > 0.3 + across * 0.006 ? 0xfaf3e0 : 0xddd0b4) | UNLIT;
+        }
       }
       if (z >= top - 9 && z < top - 1 && off > 0 && off < 17 - Math.abs(z - top + 5) * 2)
         return Math.abs(across - Math.sin(off * 0.4)) < 0.8 ? 0xd8574c : null;

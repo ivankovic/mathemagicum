@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 /**
- * Everybody. Three and a half heads tall, which is a storybook's idea of a
- * person: near enough to a real one to have knees and elbows, with a head big
- * enough to have a face at the size it is drawn. All in soft colours, so that
- * they sit gently on the island and are still the first thing seen.
+ * Everybody, as a French humour comic would have them: stout, on short legs and
+ * in big shoes, with a round nose and wide white eyes. Near enough to real to
+ * have knees and elbows, and a head big enough to have a face at this size.
  */
 
 import { FOLK, RESIDENTS } from "../../../src/world/folk";
 import { Figure, type Finish, Frame, type Paint, type Vec } from "../figure";
+import { INK } from "../ink";
 import { hash, length } from "../noise";
 import type { Color } from "../voxel";
 import { folk } from "./folk";
@@ -230,58 +230,50 @@ const lighter = (color: Color, by = 0.3) => blended(color, 0xffffff, by);
 
 /**
  * The face, on the front of a head whose middle is nothing and whose crown is
- * at 4.7. Everything a face says is said here.
+ * at 4.7. White eyes close together over a round nose: with so few pixels,
+ * where the pupil sits in the white is most of what an expression is.
  */
 function facePaint(look: Look): Paint {
   const { skin, eyes, glasses } = look;
   const { eye: size, apart, brow: thick, arch, mouth, smile: up, freckles, lined } = faceOf(look);
-  const brow = blended(look.whiskers ?? look.hair, 0x5a4048, 0.32);
-  const lash = 0x4d3a40;
-  const crease = darker(skin, 0.17);
-  const lips = blended(skin, 0xc4545a, 0.62);
+  const brow = darker(blended(look.whiskers ?? look.hair, 0x5a4048, 0.32), 0.4);
+  const crease = darker(skin, 0.2);
+  const lips = blended(skin, 0x8a3038, 0.7);
+  const pupil = blended(eyes, INK, 0.6);
+  // Folk differ by a little; any more, and the eyes would meet or fall off the face.
+  const middle = 1.3 + (apart - 1.85) * 0.6;
+  const wide = mouth * 1.25;
   return (f, r, u) => {
     if (f < 0.6) return skin;
     const x = Math.abs(r);
-    const [ex, eu] = [(x - apart) / size, (u + 0.55) / size];
     if (glasses !== undefined) {
-      const rim = length(ex, eu * 0.94);
-      if (Math.abs(rim * size - 1.75) < 0.12 || (x < 0.4 && Math.abs(eu - 0.25) < 0.15))
-        return glasses;
+      const rim = length(x - middle, (u - 0.3) * 0.86);
+      if (Math.abs(rim - 1.55) < 0.17 || (x < 0.3 && Math.abs(u - 0.6) < 0.2)) return glasses;
     }
-    const eye = length(ex / 0.84, eu / 1.24);
-    if (eye < 1) {
-      // The same glint in both, on the side the sun is.
-      if (length((r - Math.sign(r) * apart) / size - 0.24, (eu - 0.5) * 0.9) < 0.34)
-        return 0xffffff;
-      // Mostly dark, with their own colour lit up at the bottom, and a little white outside.
-      if (ex > 0.5 && eu < 0.5) return 0xfffaf5;
-      return eu < -0.35 ? eyes : eu < 0.1 ? darker(eyes, 0.5) : 0x43333d;
-    }
-    // Lashes above, longer at the outside, and nothing hard below.
-    if (eye < 1.27 && eu > 0.45 - ex * 0.3) return lash;
-    if (x > 0.8 && x < 3 && Math.abs(u - 1.95 + (x - 1.7) ** 2 * arch) < thick) return brow;
+    if (length((x - middle + 0.2) / 0.44, u / 0.64) < 1) return pupil;
+    const white = length((x - middle) / 1.15, (u - 0.3) / 1.45) / size;
+    if (white < 0.86) return 0xfffdf6;
+    if (white < 1.02) return darker(skin, 0.35);
+    const over = u - 2.75 + (x - 1.5) ** 2 * arch + (x - 1.5) * 0.08;
+    if (Math.abs(x - 1.5) < 1.15 && Math.abs(over) < 0.08 + thick) return brow;
     if (freckles && u < -1 && u > -2.6)
-      for (const [fx, fu] of FRECKLES) if (length(x - fx, u - fu) < 0.24) return darker(skin, 0.24);
+      for (const [fx, fu] of FRECKLES) if (length(x - fx, u - fu) < 0.26) return darker(skin, 0.3);
     if (lined) {
-      // Beside the mouth, under the eyes and at their corners.
-      if (u < -1.9 && u > -3.4 && Math.abs(x - 1.5 + (u + 2.6) * 0.35) < 0.17) return crease;
-      if (Math.abs(ex) < 0.9 && Math.abs(eu + 1.75 - ex * ex * 0.3) < 0.13) return crease;
-      if (x > 3 && x < 3.8 && Math.abs(Math.abs(u + 0.5) - (x - 2.9) * 0.6) < 0.14) return crease;
+      // Beside the mouth, and at the corners of the eyes.
+      if (u < -1.9 && u > -3.5 && Math.abs(x - 1.75 + (u + 2.6) * 0.35) < 0.17) return crease;
+      if (x > 2.8 && x < 3.7 && Math.abs(Math.abs(u) - (x - 2.7) * 0.5) < 0.14) return crease;
     }
-    const smile = u + 3.1 - r * r * up;
-    if (x < mouth && Math.abs(smile) < 0.25) return lips;
-    if (x < 0.6 && smile < 0 && smile > -0.62) return blended(skin, lips, 0.35);
-    const cheek = length((x - 2.9) / 1.35, (u + 2.05) / 0.95);
-    if (cheek < 1) return blended(skin, 0xf08c86, 0.42 * (1 - cheek * cheek));
-    return blended(skin, 0xf0a090, u < -0.4 && x < 0.7 && f > 4.6 ? 0.18 : 0);
+    if (x < wide && Math.abs(u + 3.35 - r * r * (0.22 + up * 0.4)) < 0.27) return lips;
+    const cheek = length((x - 2.85) / 1.35, (u + 2.1) / 0.95);
+    return cheek < 1 ? blended(skin, 0xe8746c, 0.32 * (1 - cheek * cheek * 0.7)) : skin;
   };
 }
 
 const FRECKLES = [
-  [0.8, -1.7],
-  [1.5, -2.2],
-  [2, -1.75],
-  [2.7, -2.2],
+  [1.9, -1.6],
+  [2.4, -2.2],
+  [2.9, -1.5],
+  [3.3, -2.1],
 ] as const;
 
 const faceOf = (look: Look): Face => ({ ...PLAIN, ...look.face });
@@ -562,7 +554,13 @@ interface Leg {
 export type Pose = "idle" | "sit" | { step: number };
 
 /** Somebody, turned to one of eight facings (0 is +x, going round towards +y). */
-export function person(look: Look, pose: Pose): Figure {
+/** Next to somebody real: legs shorter, the rest of them stouter, and big shoes. */
+const LEGS = 0.86;
+const STOUT = 1.1;
+const SHOES = 1.35;
+
+export function person(who: Look, pose: Pose): Figure {
+  const look = { ...who, wide: who.wide * STOUT };
   const { tall, wide } = look;
   const body = new Figure();
   const walking = typeof pose === "object";
@@ -571,7 +569,7 @@ export function person(look: Look, pose: Pose): Figure {
   const stride = walking ? Math.sin(phase) : 0;
 
   // Each leg swings from the hip and folds at the knee as it comes forward.
-  const [thigh, shin, sole] = [4.7 * tall, 4.4 * tall, 1.25];
+  const [thigh, shin, sole] = [4.7 * tall * LEGS, 4.4 * tall * LEGS, 1.25];
   const bent = SIDES.map((side): Leg => {
     const at = phase + (side > 0 ? 0 : Math.PI);
     const swing = walking
@@ -611,7 +609,13 @@ export function person(look: Look, pose: Pose): Figure {
       ...{ blend: Blend.LeftShoe + i, melt: 0.7 },
       paint: look.shoes,
     };
-    body.limb(shoe, raised([ankle[0] - 0.35, ankle[1], ankle[2]]), raised(toe), 1.25, 1.12);
+    body.limb(
+      shoe,
+      raised([ankle[0] - 0.35, ankle[1], ankle[2]]),
+      raised(toe),
+      1.25 * SHOES,
+      1.12 * SHOES,
+    );
     body.limb(shoe, raised(ankle), raised([ankle[0], ankle[1], ankle[2] + 1]), 1.25, 1.35);
   }
 
@@ -624,7 +628,7 @@ export function person(look: Look, pose: Pose): Figure {
   ];
   const big = (f: number, r: number, u: number): Vec => [f * wide, r * wide, u * tall];
   /** And back, for painting. */
-  const middling = (u: number) => (u - hips) / tall + 10.4;
+  const middling = (u: number) => (u - hips) / (u < hips ? tall * LEGS : tall) + 10.4;
   const cloth = clothPaint(look, middling, wide);
 
   const trunk: Finish = { blend: Blend.Body, melt: 1.6, paint: cloth };
@@ -638,8 +642,8 @@ export function person(look: Look, pose: Pose): Figure {
 
   // The head last. It looks up a little: everybody who will ever see it is above.
   const chin = on(0, 0, 21.2);
-  const size = 0.98;
-  const head = new Frame([chin[0] + 0.5, stride * 0.12, chin[2] + 5.3], 0.28, size);
+  const size = 0.92;
+  const head = new Frame([chin[0] + 0.5, stride * 0.12, chin[2] + 5.4 * size], 0.28, size);
   body.limb(
     { blend: Blend.Neck, melt: 0.6, paint: look.skin, skin: true },
     on(-0.1, 0, 19.5),
@@ -653,9 +657,14 @@ export function person(look: Look, pose: Pose): Figure {
   body.egg(face, [0, 0, 0.6], [4.5, 4.3, 4.3]);
   const { jaw, chin: deep, nose } = faceOf(look);
   body.egg(face, [0.95, 0, -2.1], [3.4, jaw, deep]);
-  body.egg({ ...face, melt: 0.7 }, [4.5, 0, -1.35], [nose + 0.05, nose, nose * 0.88]);
+  const round = Math.sqrt(nose / 0.62);
+  body.egg(
+    { ...face, melt: 0.15, paint: blended(look.skin, 0xf07a68, 0.32) },
+    [5, 0, -1.75],
+    [1.35, 1.12 * round, round],
+  );
   for (const side of SIDES)
-    body.egg({ ...face, melt: 0.3 }, [-0.1, side * 4.5, -0.7], [0.85, 0.6, 1.2]);
+    body.egg({ ...face, melt: 0.3 }, [-0.1, side * 4.5, -0.7], [1.05, 0.75, 1.5]);
   const sway = walking ? Math.cos(phase) : 0;
   drawHair(body, look, head, sway);
   drawWhiskers(body, look, head);
@@ -785,7 +794,7 @@ function drawSkirt(
     return;
   }
   const top = hips + 3 * tall;
-  const bottom = Math.max(1, hips + (look.hem - 10.4) * tall);
+  const bottom = Math.max(1, hips + (look.hem - 10.4) * tall * LEGS);
   const from = (gown ? 2.8 : 3.1) * wide;
   const to = look.flare * wide;
   const reach = Math.hypot((top - bottom) / 2, to + 1.6);

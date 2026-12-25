@@ -27,7 +27,7 @@ export interface Question {
   draw(view: View): string;
 }
 
-export const INK = "#3b2a5c";
+export const INK = "#2e2140";
 export const GOLD = "#d99a1e";
 export const BLUE = "#3a7fb5";
 export const RED = "#d0473f";
