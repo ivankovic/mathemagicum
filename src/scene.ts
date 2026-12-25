@@ -20,6 +20,14 @@ import {
 import type { Walker } from "./world/walker";
 import type { World } from "./world/world";
 
+/**
+ * What a lamp gives off, a fire, and the caps that glow in the grove. The first
+ * two take some of the night's blue away, or on stone they would come out pink.
+ */
+const LAMPLIGHT = [0.76, 0.56, -0.12] as const;
+const FIRELIGHT = [0.8, 0.44, -0.12] as const;
+const CAPLIGHT = [0.04, 0.42, 0.4] as const;
+
 /** How much open sea is drawn around the island; past it is the same blue, without waves. */
 const SEA = 14;
 
@@ -30,8 +38,12 @@ const emptyScene = (): Scene => ({
   moving: new Batch(),
   movingShadows: new Batch(),
   followed: new Batch(),
-  lamps: new Batch(),
+  halos: new Batch(),
+  lamps: [],
+  beams: [],
   shining: new Batch(),
+  glowing: new Batch(),
+  glints: [],
   signs: new Batch(),
 });
 
@@ -81,7 +93,8 @@ export function buildScene(world: World, atlas: Atlas): Scene {
 
 /** Everything standing on the ground. Done again whenever `world.version` moves. */
 export function layThings(scene: Scene, world: World, atlas: Atlas): void {
-  for (const batch of [scene.things, scene.thingShadows, scene.lamps, scene.shining]) batch.clear();
+  for (const batch of [scene.things, scene.thingShadows, scene.halos, scene.shining]) batch.clear();
+  scene.lamps = [];
   const stand = (sprite: string, x: number, y: number, level: number, shadow = true) => {
     const at = project(x, y, level);
     const depth = Math.round((x + y) * UNITS);
@@ -89,24 +102,31 @@ export function layThings(scene: Scene, world: World, atlas: Atlas): void {
     batch.add(atlas.get(sprite), at.x, at.y, depth);
     if (shadow) scene.thingShadows.add(atlas.get(`${sprite}.shadow`), at.x, at.y, depth);
   };
-  const glow = (x: number, y: number, z: number, ground: boolean) => {
-    const at = project(x, y, z);
-    const depth = Math.round((x + y) * UNITS);
-    const lay = (sprite: string, nearer: number) =>
-      scene.lamps.add(atlas.get(sprite), Math.round(at.x), Math.round(at.y), depth + nearer);
-    if (ground) for (const i of [0, 1, 2]) lay(`glow.${i}`, 6);
-    else for (const nearer of [12, 13]) lay("halo", nearer);
-  };
   for (const prop of world.props) {
     stand(prop.sprite, prop.x, prop.y, prop.level, !/^(flowers|tuft|ship)/.test(prop.sprite));
+    const at = { x: prop.x * UNITS, y: prop.y * UNITS };
+    const ground = (prop.level * UNITS) / 2;
+    if (prop.sprite === "glowcaps")
+      scene.lamps.push({ ...at, z: ground + 16, reach: 44, color: CAPLIGHT, wild: true });
     if (prop.sprite !== "lamp") continue;
-    glow(prop.x, prop.y, prop.level, true);
-    glow(prop.x, prop.y, prop.level + 36 / (UNITS / 2), false);
+    scene.lamps.push({ ...at, z: ground + 37, reach: 104, color: LAMPLIGHT });
+    const flame = place(prop.x, prop.y, prop.level + 36 / (UNITS / 2));
+    scene.halos.add(atlas.get("halo"), flame.x, flame.y, flame.depth + 12);
   }
   for (const building of BUILDINGS) {
     const tile = world.tile(Math.floor(building.x), Math.floor(building.y));
     const level = tile.kind === "land" ? tile.level : 0;
-    for (const { x, y, z } of lightsOf(building)) glow(x, y, level + z / (UNITS / 2), false);
+    // Light falls out of the windows by the ground; those higher up only shine.
+    for (const { x, y, z } of lightsOf(building)) {
+      if (z > 30) continue;
+      // A little way out from the glass, or it would only light the wall it is in.
+      const out = 9;
+      const [dx, dy] = building.turn ? [out, 0] : [0, out];
+      scene.lamps.push({
+        ...{ x: x * UNITS + dx, y: y * UNITS + dy, z: (level * UNITS) / 2 + z },
+        ...{ reach: 52, color: LAMPLIGHT },
+      });
+    }
   }
   for (const { col, row, crop, stage } of world.allPlants()) {
     const tile = world.tile(col, row);
@@ -119,6 +139,9 @@ export function layThings(scene: Scene, world: World, atlas: Atlas): void {
   }
 }
 
+/** Furniture that stands as high as a window. */
+const TALL: readonly string[] = ["shelf", "clock", "stove"];
+
 export function buildRoomScene(room: Room, atlas: Atlas): Scene {
   const scene = emptyScene();
   layRoom(scene, room, atlas);
@@ -127,7 +150,8 @@ export function buildRoomScene(room: Room, atlas: Atlas): Scene {
 
 /** The floor, the walls round it and everything in it, laid again whenever any of it changes. */
 export function layRoom(scene: Scene, room: Room, atlas: Atlas): void {
-  for (const batch of [scene.still, scene.things, scene.thingShadows, scene.lamps]) batch.clear();
+  for (const batch of [scene.still, scene.things, scene.thingShadows, scene.halos]) batch.clear();
+  [scene.lamps, scene.beams] = [[], []];
   const lay = (name: string, col: number, row: number) => {
     const at = project(col, row, 0);
     scene.still.add(atlas.get(name), at.x, at.y, (col + row) * UNITS);
@@ -141,8 +165,14 @@ export function layRoom(scene: Scene, room: Room, atlas: Atlas): void {
     );
     const of = room.style === "home" ? "wall" : `wall.${room.style}`;
     const walls = room.wallsOf(x, y);
-    for (const { side, low } of walls)
-      lay(`${of}.${side}${low ? ".low" : (x + y) % 2 ? "" : ".window"}`, x, y);
+    for (const { side, low } of walls) {
+      const window = !low && (x + y) % 2 === 0;
+      lay(`${of}.${side}${low ? ".low" : window ? ".window" : ""}`, x, y);
+      // No sun comes past anything tall that stands before the glass.
+      if (!window || TALL.includes(room.pieceAt(x, y)?.name ?? "")) continue;
+      const [wall, along] = side ? [y, x] : [x, y];
+      scene.beams.push({ side, wall: wall * UNITS, along: (along + 0.5) * UNITS });
+    }
     if (walls.length === 2) lay(`${of}.corner${walls.some((w) => w.low) ? ".low" : ""}`, x, y);
   }
   if (room.rug) lay(`rug.${room.rug.kind}`, room.rug.x + 1, room.rug.y + 1);
@@ -159,12 +189,11 @@ export function layRoom(scene: Scene, room: Room, atlas: Atlas): void {
     const out = piece.name === "stove" ? 11 / UNITS : 0;
     if (out && piece.turn > 1) continue;
     const [fx, fy] = [x + front.x * out, y + front.y * out];
-    const flame = place(fx, fy, (out ? 11 : 32) / (UNITS / 2));
-    for (const nearer of [12, 13])
-      scene.lamps.add(atlas.get("halo"), flame.x, flame.y, flame.depth + nearer);
-    const pool = place(fx, fy, 0);
-    for (const nearer of [6, 7])
-      scene.lamps.add(atlas.get("glow.0"), pool.x, pool.y, pool.depth + nearer);
+    const high = out ? 11 : 32;
+    const flame = place(fx, fy, high / (UNITS / 2));
+    scene.halos.add(atlas.get("halo"), flame.x, flame.y, flame.depth + 12);
+    const [reach, color] = out ? [74, FIRELIGHT] : [110, LAMPLIGHT];
+    scene.lamps.push({ x: fx * UNITS, y: fy * UNITS, z: high, reach, color });
   }
 }
 

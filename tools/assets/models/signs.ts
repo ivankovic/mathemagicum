@@ -140,6 +140,54 @@ export const coin = () =>
     return d > 6 && x + y < 0 ? 0xffeeaa : GOLD;
   });
 
+/** The faces of a spirit's cards: each is one thing to do, or one thing to ask. */
+export const cards: Record<string, () => Sprite> = {
+  pick: () => hand(),
+  sow: () =>
+    glyph(
+      24,
+      (x, y) =>
+        (y > 4 && length(x / 9.5, (y - 9) / 4.6) < 1 && y < 9) ||
+        (Math.abs(x) < 1.2 && y < 5 && y > -4) ||
+        length((x + 4.4) / 4.6, (y + 5 - x * 0.2) / 2.5) < 1 ||
+        length((x - 4.4) / 4.6, (y + 5 + x * 0.2) / 2.5) < 1,
+      0x74bd55,
+    ),
+  grow: () =>
+    glyph(
+      18,
+      (x, y) => length(x, y - 2) < 4.6 || (y < 0 && Math.abs(x) < (y + 7.4) * 0.5),
+      0xffe066,
+    ),
+  repeat: () => turn(),
+  /** A way that parts in two. */
+  if: () =>
+    glyph(
+      24,
+      (x, y) =>
+        segment(x, y, 0, 9, 0, 2) < 1.7 ||
+        segment(x, y, 0, 2, -6.5, -5) < 1.7 ||
+        segment(x, y, 0, 2, 6.5, -5) < 1.7 ||
+        Math.abs(x + 6.5) + Math.abs(y + 6) < 4.4 ||
+        Math.abs(x - 6.5) + Math.abs(y + 6) < 4.4,
+      0xc9a8ff,
+    ),
+  wait: () => sun(),
+};
+
+/** Paper lanterns, for the sky. */
+export const lantern = (kind: number) =>
+  picture(18, 24, (px, py) => {
+    const [x, y] = [px + MID - 9, py + MID - 11];
+    const wide = 7.4 - Math.max(0, y - 2) * 0.35 - Math.max(0, -y - 6) * 1.6;
+    if (y > -9 && y < 8 && Math.abs(x) < wide) {
+      if (Math.abs(x) > wide - 1 || y > 7 || y < -8) return INK;
+      if (length(x, y - 3) < 3) return 0xfff6cf;
+      return [0xffb84d, 0xff8f73, 0xffd76a][kind] ?? GOLD;
+    }
+    return y >= 8 && y < 11 && Math.abs(x) < 1 ? INK : null;
+  });
+
 /** Round to face another way. */
 export const turn = () =>
   glyph(24, (x, y) => {

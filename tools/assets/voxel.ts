@@ -36,6 +36,24 @@ export const SUN: Vec = [-0.21, 0.52, 0.83];
  */
 export const UNLIT = 0x1000000;
 
+/** Added to the colour of a window or a lantern: whatever has a light behind it after dark. */
+export const SHINES = 0x2000000;
+
+/** Cloth hung across the y axis: shown as it is, and facing +y all over, whatever steps it is made of. */
+export const CLOTH = 0x4000000 | UNLIT;
+
+/**
+ * Which way a pixel faces, in one byte: fifteen steps each for how far towards
+ * +x and +y; up is what is left over. The last number is for what shines.
+ */
+export const facingByte = (x: number, y: number, z: number): number => {
+  // Nothing seen from above faces far down.
+  const size = length(x, y, Math.max(0, z)) || 1;
+  return (Math.round((x / size) * 7) + 7) * 16 + Math.round((y / size) * 7) + 7;
+};
+export const UP = facingByte(0, 0, 1);
+export const SHINING = 255;
+
 /** Depth is stored in one byte, around this middle. */
 export const DEPTH_ZERO = 128;
 
@@ -48,6 +66,8 @@ export interface Sprite {
   rgba: Uint8Array;
   /** Per pixel, `x + y` of the voxel shown, in whole units, plus `DEPTH_ZERO`. */
   depth: Uint8Array;
+  /** Per pixel, which way it faces, as `facingByte` has it. */
+  facing: Uint8Array;
 }
 
 export interface RenderOptions {
@@ -280,6 +300,7 @@ export function render(m: Model, options: RenderOptions = {}): Sprite {
   const height = ((x1 + y1) >> 1) - z0 + 3 - top;
   const nearest = new Int32Array(width * height).fill(-1e6);
   const rgb = new Uint8Array(width * height * 3);
+  const facings = new Uint8Array(width * height).fill(UP);
   /** Which voxel each pixel shows, and which of its four pixels that is. */
   const shown = new Int32Array(width * height);
   const { data } = m;
@@ -313,18 +334,17 @@ export function render(m: Model, options: RenderOptions = {}): Sprite {
     const [voxel, right, lower] = [seen >> 2, seen & 1, (seen >> 1) & 1];
     const stored = (data[voxel] ?? 0) - 1;
     const color = stored & 0xffffff;
-    if (light === "flat" || stored >= UNLIT) {
-      rgb.set([color >> 16, (color >> 8) & 255, color & 255], pixel * 3);
-      continue;
-    }
+    const exact = light === "flat" || (stored & UNLIT) !== 0;
+    if (exact) rgb.set([color >> 16, (color >> 8) & 255, color & 255], pixel * 3);
+    if (light === "flat") continue;
     const z = z0 + Math.floor(voxel / layerUp);
     const y = y0 + (Math.floor(voxel / rowUp) % m.ny);
     const x = x0 + (voxel % rowUp);
     let own = known.get(voxel);
     if (!own) {
       own = {
-        normal: light === "soft" ? softNormal(m, x, y, z, tiled) : null,
-        shadow: shadows && inShadow(m, x, y, z),
+        normal: light === "soft" && !exact ? softNormal(m, x, y, z, tiled) : null,
+        shadow: shadows && !exact && inShadow(m, x, y, z),
       };
       known.set(voxel, own);
     }
@@ -332,6 +352,13 @@ export function render(m: Model, options: RenderOptions = {}): Sprite {
     const slope = right ? m.filled(x + 1, y, z - 1) : m.filled(x, y + 1, z - 1);
     const top = (!lower || slope) && !m.filled(x, y, z + 1);
     const face: Vec = own.normal ?? (top ? [0, 0, 1] : right ? [1, 0, 0] : [0, 1, 0]);
+    facings[pixel] =
+      stored & SHINES
+        ? SHINING
+        : (stored & CLOTH) === CLOTH
+          ? facingByte(0, 1, 0)
+          : facingByte(...face);
+    if (exact) continue;
     const facing = face[0] * SUN[0] + face[1] * SUN[1] + face[2] * SUN[2];
     const value = ambient + (1 - ambient) * (own.shadow ? Math.min(0.12, facing) : facing);
     rgb.set(shade(color, value), pixel * 3);
@@ -358,7 +385,7 @@ export function render(m: Model, options: RenderOptions = {}): Sprite {
         for (let i = 0; line && i < 3; i++) rgb[at + i] = inked(rgb[at + i] ?? 0, i, line);
       }
   }
-  return trim({ width, height, left, top, nearest, rgb });
+  return trim({ width, height, left, top, nearest, rgb, facings });
 }
 
 /** What the model blots out on flat ground, as a sprite lying in the plane z = 0. */
@@ -387,6 +414,7 @@ export function picture(
   const [width, height] = [wide * DETAIL, high * DETAIL];
   const nearest = new Int32Array(width * height).fill(-1e6);
   const rgb = new Uint8Array(width * height * 3);
+  const facings = new Uint8Array(width * height).fill(UP);
   for (let y = 0; y < height; y++)
     for (let x = 0; x < width; x++) {
       const c = color(x * VOXEL, y * VOXEL);
@@ -394,7 +422,7 @@ export function picture(
       nearest[x + width * y] = 0;
       rgb.set([c >> 16, (c >> 8) & 255, c & 255], (x + width * y) * 3);
     }
-  return trim({ width, height, left: -(width >> 1), top: -(height >> 1), nearest, rgb });
+  return trim({ width, height, left: -(width >> 1), top: -(height >> 1), nearest, rgb, facings });
 }
 
 function trim(raw: {
@@ -404,6 +432,7 @@ function trim(raw: {
   top: number;
   nearest: Int32Array;
   rgb: Uint8Array;
+  facings: Uint8Array;
 }): Sprite {
   let [minX, minY, maxX, maxY] = [raw.width, raw.height, -1, -1];
   for (let i = 0; i < raw.nearest.length; i++) {
@@ -419,6 +448,7 @@ function trim(raw: {
   const height = maxY - minY + 1;
   const rgba = new Uint8Array(width * height * 4);
   const depth = new Uint8Array(width * height);
+  const facing = new Uint8Array(width * height);
   for (let y = 0; y < height; y++)
     for (let x = 0; x < width; x++) {
       const from = x + minX + raw.width * (y + minY);
@@ -430,6 +460,7 @@ function trim(raw: {
       rgba.set(raw.rgb.subarray(from * 3, from * 3 + 3), to * 4);
       rgba[to * 4 + 3] = 255;
       depth[to] = stored;
+      facing[to] = raw.facings[from] ?? UP;
     }
-  return { width, height, ox: raw.left + minX, oy: raw.top + minY, rgba, depth };
+  return { width, height, ox: raw.left + minX, oy: raw.top + minY, rgba, depth, facing };
 }

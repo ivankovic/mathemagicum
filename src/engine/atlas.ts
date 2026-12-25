@@ -25,6 +25,7 @@ export interface Drawn {
   oy: number;
   rgba: Uint8Array;
   depth: Uint8Array;
+  facing: Uint8Array;
 }
 
 /** Rows left empty below every page, for sprites that are not in the atlas. */
@@ -37,6 +38,7 @@ export interface Atlas {
   dress(sprites: ReadonlyMap<string, Drawn>): void;
   /** One picture to a page, all of one size: a single one would be too big for some tablets. */
   color: ImageBitmap[];
+  /** How near each pixel is, in red, and which way it faces, in green. */
   depth: ImageBitmap[];
   get(name: string): Sprite;
   /** Whether a sprite has anything at a pixel of its own; what a tap is tested with. */

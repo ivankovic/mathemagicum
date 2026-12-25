@@ -13,13 +13,14 @@
 
 import type { Spell } from "./spellbook";
 
-/** What there is a ladder for: every spell, the wall a house is built with, and money. */
-export type Skill = Spell | "bricks" | "coins";
+/** What there is a ladder for: every spell, the wall a house is built with, money, and following a program. */
+export type Skill = Spell | "bricks" | "coins" | "trace";
 
 /** The top rung of each ladder. */
 export const TOP: Record<Skill, number> = {
   bricks: 9,
   coins: 6,
+  trace: 4,
   plus: 9,
   minus: 9,
   portal: 4,

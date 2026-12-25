@@ -13,7 +13,7 @@
  */
 
 import { AROUND, WITHIN, inked, toneOf, vivid } from "./ink";
-import { type Color, DEPTH_ZERO, SUN, type Sprite } from "./voxel";
+import { type Color, DEPTH_ZERO, SUN, type Sprite, facingByte } from "./voxel";
 
 export type Vec = readonly [number, number, number];
 /** What colour something is, at a spot told in the axes it was made in. */
@@ -255,6 +255,10 @@ export function renderFigure(
   const rgb = new Float64Array(width * height * 3);
   const depth = new Int32Array(width * height).fill(NOTHING);
 
+  const facings = new Uint8Array(width * height);
+  /** Which way the last thing lit was facing, in the world. */
+  let faced = 0;
+
   const light = (f: number, r: number, u: number, near: readonly Part[]): Vec => {
     const part = nearest as Part;
     const e = 0.12;
@@ -268,6 +272,7 @@ export function renderFigure(
     nf /= size;
     nr /= size;
     nu /= size;
+    faced = facingByte(nf * cos - nr * sin, nf * sin + nr * cos, nu);
     const facing = nf * sun[0] + nr * sun[1] + nu * sun[2];
     // Whatever is between it and the sun, with a soft edge.
     let clear = 1;
@@ -352,10 +357,11 @@ export function renderFigure(
           if (hits < 2) continue;
           const at = px + width * py;
           depth[at] = Math.floor(front * FINE);
+          facings[at] = faced;
           for (let i = 0; i < 3; i++) rgb[at * 3 + i] = (sum[i] ?? 0) / hits;
         }
     }
-  return finish(rgb, depth, width, height, left, top);
+  return finish(rgb, depth, facings, width, height, left, top);
 }
 
 /** Colours are rounded to this: too little to see, and an eighth off the download. */
@@ -365,6 +371,7 @@ const COARSE = 6;
 function finish(
   rgb: Float64Array,
   depth: Int32Array,
+  facings: Uint8Array,
   width: number,
   height: number,
   left: number,
@@ -387,6 +394,7 @@ function finish(
     ...{ width: w, height: h, ox: left + x0, oy: top + y0 },
     rgba: new Uint8Array(w * h * 4),
     depth: new Uint8Array(w * h),
+    facing: new Uint8Array(w * h),
   };
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
@@ -404,6 +412,7 @@ function finish(
         );
       out.rgba[to * 4 + 3] = 255;
       out.depth[to] = Math.floor(own / FINE) + DEPTH_ZERO;
+      out.facing[to] = facings[px + width * py] ?? 0;
     }
   return out;
 }

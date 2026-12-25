@@ -5,8 +5,10 @@
 
 import { ANIMAL_KINDS, swims } from "../../src/world/animals";
 import { BUILDINGS, buildingSprite } from "../../src/world/buildings";
+import { type CharmName, WAYS } from "../../src/world/charms";
 import { VARIETIES, buildIsland } from "../../src/world/island";
 import { LONG, PIECES, RUGS, STYLES, TINTED, TINTS } from "../../src/world/room";
+import { COATS } from "../../src/world/spirits";
 import {
   PATCH,
   cliffSprite,
@@ -18,6 +20,7 @@ import {
 import type { World } from "../../src/world/world";
 import { renderFigure } from "./figure";
 import { type AnimalPose, animal, sizeOf } from "./models/animals";
+import { RAY_FRAMES, charms, ray } from "./models/charms";
 import { home } from "./models/coat";
 import * as ground from "./models/ground";
 import { cottage, shop, warehouse } from "./models/houses";
@@ -40,6 +43,7 @@ import * as landmarks from "./models/landmarks";
 import { FACINGS, LOOKS, type Pose, WALK_FRAMES, person } from "./models/people";
 import * as plants from "./models/plants";
 import * as signs from "./models/signs";
+import { type SpiritPose, spirit } from "./models/spirit";
 import * as village from "./models/village";
 import {
   MID,
@@ -226,6 +230,32 @@ export function jobs(): Job[] {
     });
   }
 
+  // What works by light: each way round that it can be put, dark and glowing.
+  for (const [name, model] of Object.entries(charms)) {
+    const soft = name !== "crystal" && name !== "prism";
+    for (let turn = 0; turn < WAYS[name as CharmName]; turn++) {
+      const made = (lit: boolean) =>
+        name === "mirror" ? model(lit, turn) : turned(model(lit, 0), turn);
+      prop(`charm.${name}.${turn}`, () => made(false), soft ? "soft" : "hard");
+      if (name !== "mirror")
+        add(`charm.${name}.${turn}.on`, () => made(true), {
+          light: soft ? "soft" : "hard",
+          outline: true,
+        });
+    }
+    const face = name === "mirror" ? () => model(true, 1) : () => turned(model(true, 0), 1);
+    add(`icon.${name}`, () => shrunk(face(), 2), { light: "hard", outline: true, ambient: 0.5 });
+  }
+  for (let turn = 0; turn < 4; turn++)
+    list.push({
+      names: [`ray.${turn}`],
+      draw: () => [
+        Array.from({ length: RAY_FRAMES }, (_, frame) =>
+          render(turned(ray(frame), turn), { light: "flat", outline: false }),
+        ),
+      ],
+    });
+
   /** The ways round that are drawn; the game shows the other three as these in a mirror. */
   const RIGHTWARD = [0, 1, 5, 6, 7];
   for (const [name, look] of Object.entries(LOOKS)) {
@@ -258,6 +288,24 @@ export function jobs(): Job[] {
         });
   }
 
+  for (const coat of COATS) {
+    const poses: Record<string, SpiritPose> = { idle: "idle", sit: "sit" };
+    for (let i = 0; i < 4; i++) poses[`walk.${i}`] = { step: i * 2 };
+    for (const facing of RIGHTWARD)
+      for (const [pose, as] of Object.entries(poses))
+        list.push({
+          names: [`spirit.${coat}.${facing}.${pose}`],
+          draw: () => [
+            [
+              renderFigure(spirit(coat, as), (facing / FACINGS) * Math.PI * 2, {
+                mirrored: true,
+                scale: 1.4,
+              }),
+            ],
+          ],
+        });
+  }
+
   const sign = (name: string, draw: () => Sprite) =>
     void list.push({ names: [name], draw: () => [[draw()]] });
   for (const [name, draw] of Object.entries(signs.runes)) sign(`rune.${name}`, draw);
@@ -276,11 +324,11 @@ export function jobs(): Job[] {
     "coin",
   ] as const)
     sign(name, signs[name]);
+  for (const [name, draw] of Object.entries(signs.cards)) sign(`card.${name}`, draw);
+  for (let kind = 0; kind < 3; kind++) sign(`lantern.${kind}`, () => signs.lantern(kind));
   const flat = { light: "flat" } as const;
   add("square", () => signs.square(0xffe9a0), flat);
   add("square.dim", () => signs.square(0x9aa58c), flat);
-  for (const [i, radius] of [22, 40, 58].entries())
-    add(`glow.${i}`, () => signs.pool(radius, 0, 0xffffff), flat);
   film("gate", 4, (f) => signs.pool(20 - f * 2, 12 - f * 3, 0xb9a2ff));
 
   const disc = (radius: number, inner: number) =>

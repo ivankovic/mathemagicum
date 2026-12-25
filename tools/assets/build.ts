@@ -4,7 +4,7 @@
 /**
  * Draws every asset in the game: `bun run assets`.
  *
- * Out come two pictures laid out identically, the colours and the depths, and
+ * Out come two pictures laid out identically, the colours and the shapes, and
  * the index that says where each sprite is. They are committed, so building
  * the game never needs this to have been run.
  */
@@ -114,7 +114,8 @@ export function packAtlas(entries: Entry[]) {
   const { boxes, height, pages } = pack(entries);
   const sheets = Array.from({ length: pages }, () => ({
     color: new Uint8Array(WIDTH * height * 4),
-    depth: new Uint8Array(WIDTH * height),
+    /** How near, and which way it faces; PNG has no picture of two channels, so one goes spare. */
+    depth: new Uint8Array(WIDTH * height * 3),
   }));
   const lines: string[] = [];
   for (const { entry, left, top, w, h, x, y, page } of boxes) {
@@ -126,14 +127,19 @@ export function packAtlas(entries: Entry[]) {
         const from = line * frame.width;
         const pixels = frame.rgba.subarray(from * 4, (from + frame.width) * 4);
         sheets[page]?.color.set(pixels, at * 4);
-        sheets[page]?.depth.set(frame.depth.subarray(from, from + frame.width), at);
+        const { depth } = sheets[page] ?? {};
+        for (let i = 0; depth && i < frame.width; i++) {
+          if (!frame.rgba[(from + i) * 4 + 3]) continue;
+          depth[(at + i) * 3] = frame.depth[from + i] ?? 0;
+          depth[(at + i) * 3 + 1] = frame.facing[from + i] ?? 0;
+        }
       }
   }
   const files = new Map<string, Buffer | string>();
   files.set("atlas.json", `{"pages":${pages},"sprites":{\n${lines.sort().join(",\n")}\n}}\n`);
   for (const [page, { color, depth }] of sheets.entries()) {
     files.set(`atlas.${page}.png`, encodePng(WIDTH, height, 4, color));
-    files.set(`atlas.${page}.depth.png`, encodePng(WIDTH, height, 1, depth));
+    files.set(`atlas.${page}.depth.png`, encodePng(WIDTH, height, 3, depth));
   }
   return { size: `${boxes.length} sprites on ${pages} pages of ${WIDTH}x${height}`, files };
 }

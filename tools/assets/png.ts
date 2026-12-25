@@ -12,18 +12,18 @@ function chunk(type: string, body: Uint8Array): Buffer {
   return out;
 }
 
-/** An 8-bit PNG: 4 channels for RGBA, 1 for greyscale. */
+/** An 8-bit PNG: 4 channels for RGBA, 3 for RGB. */
 export function encodePng(
   width: number,
   height: number,
-  channels: 1 | 4,
+  channels: 3 | 4,
   pixels: Uint8Array,
 ): Buffer {
   const header = Buffer.alloc(13);
   header.writeUInt32BE(width, 0);
   header.writeUInt32BE(height, 4);
   header[8] = 8;
-  header[9] = channels === 4 ? 6 : 0;
+  header[9] = channels === 4 ? 6 : 2;
   const stride = width * channels;
   const raw = Buffer.alloc((stride + 1) * height);
   for (let y = 0; y < height; y++)

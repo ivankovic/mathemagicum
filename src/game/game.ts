@@ -17,6 +17,7 @@ import type { Question } from "../spells/question";
 import { shareProblem, shareQuestion } from "../spells/share";
 import { CROPS, type Crop, KNOWN_FROM_THE_START, SPELLS, type Spell } from "../spells/spellbook";
 import type { Tool } from "../ui/hud";
+import { openOptions } from "../ui/options";
 import type { Panels } from "../ui/panel";
 import { ANIMALS, type Animal, pacesOf, shadowOf, swims, waterOf } from "../world/animals";
 import {
@@ -30,6 +31,7 @@ import {
   isAtDoor,
   isHome,
 } from "../world/buildings";
+import { isCharm } from "../world/charms";
 import { isNight } from "../world/daylight";
 import { residentOf } from "../world/folk";
 import { buildRoom } from "../world/interiors";
@@ -52,8 +54,10 @@ import {
 } from "../world/room";
 import { Walker } from "../world/walker";
 import { type Prop, RIPE, type World } from "../world/world";
+import { Glade, SLEEPER } from "./glade";
 import type { Item } from "./inventory";
-import { gardening, spellLesson, welcome } from "./lessons";
+import { gardening, spellLesson, spiritLesson, welcome } from "./lessons";
+import type { Bud } from "./tree";
 
 /** How near is near enough to talk, or to reach down and pick. In tiles. */
 const REACH = 1.7;
@@ -148,6 +152,7 @@ export class Game {
   private built = false;
   private hoursToTurn = 0;
   private busy = false;
+  readonly glade: Glade;
   private clock = 0;
 
   constructor(
@@ -164,6 +169,20 @@ export class Game {
       met: false,
       rest: 2 + rng() * 5,
     }));
+    const game = this;
+    this.glade = new Glade({
+      ...{ island, atlas, panels, rng, basket: this.basket, mage: this.mage },
+      get ladder() {
+        return game.ladder;
+      },
+      carry: (crop, by) => this.carry(crop, by),
+      sum: () => this.cast("plus", this.sum("plus")),
+      changed: () => this.onChange(),
+      show: (...what) => this.show(...what),
+      sparkle: (at) => this.sparkle(at),
+      refuse: (at) => this.refuse(at),
+      lanterns: (at) => this.lanterns(at),
+    });
     // Somebody is at home in every house.
     for (const [{ name, number }, room] of this.rooms) {
       if (!isHome(name)) continue;
@@ -192,6 +211,11 @@ export class Game {
   /** The room somebody is always to be found in, if they are not out on the island. */
   private insideOf({ inside }: Person): Room | undefined {
     return [...this.rooms].find(([{ name }]) => name === inside)?.[1];
+  }
+
+  /** What she has found out about spirits and light. */
+  get known(): ReadonlySet<Bud> {
+    return this.glade.known;
   }
 
   get room(): Room {
@@ -246,6 +270,8 @@ export class Game {
       if (Math.hypot(this.mage.x - x, this.mage.y - y) < 4) this.reached.add(id);
     for (const person of this.people) this.stroll(person, seconds);
     for (const animal of this.indoors ? [] : this.animals) this.roam(animal, seconds);
+
+    if (!this.panels.open) this.glade.update(seconds, !isNight(this.hour), !this.indoors);
 
     const turned = Math.min(this.hoursToTurn, seconds * 3.5);
     this.hoursToTurn -= turned;
@@ -356,6 +382,13 @@ export class Game {
     const crop = this.targetAt(x, y, ground, (c, r) => this.world.plantAt(c, r)?.stage === RIPE);
     if (crop) {
       this.queue(middle(crop), () => this.pick(crop));
+      return null;
+    }
+    const charm = this.glade.touched(x, y);
+    if (charm) {
+      this.tasks = [];
+      if (this.glade.sleeping(charm)) this.queue(middle(charm), () => void this.wakeSpirit());
+      else void this.glade.handle(charm);
       return null;
     }
     // After the crops: a hen on the pumpkins must not keep them from being picked.
@@ -520,6 +553,7 @@ export class Game {
       return isPiece(tool) && this.room.placing(tool, col, row, standing) !== null;
     }
     const plant = this.world.plantAt(col, row);
+    if (isCharm(tool)) return this.glade.works(tool, col, row);
     if (isCrop(tool)) return this.world.canPlant(col, row);
     if (tool === "plus") return plant !== undefined && plant.stage < RIPE;
     if (tool === "minus")
@@ -544,6 +578,12 @@ export class Game {
     this.tasks = [];
     this.seat = null;
     this.mage.stop();
+    if (isCharm(tool)) {
+      if (!this.known.has(tool)) return;
+      if (this.indoors) return this.refuse(this.mage);
+      this.tool = tool;
+      return this.onChange();
+    }
     if (!isCrop(tool) && !isPiece(tool) && !this.learned.has(tool)) return this.whereToLearn(tool);
     // Furniture is for indoors. Seeds are not, and nor is a map of the island.
     if (this.indoors ? isCrop(tool) || tool === "portal" || tool === "share" : isPiece(tool))
@@ -571,6 +611,10 @@ export class Game {
 
   private async useTool(tool: Tool, x: number, y: number, ground: Point | null): Promise<void> {
     if (tool === "times") return this.multiply(x, y, ground);
+    if (isCharm(tool)) {
+      if (ground) this.glade.put(tool, tileOf(ground));
+      return;
+    }
     const at = this.targetAt(x, y, ground, (c, r) => this.works(tool, c, r));
     if (!at) {
       if (ground) this.refuse(middle(tileOf(ground)));
@@ -1003,9 +1047,12 @@ export class Game {
   /** A rune nobody has given her yet says who has it, and where they are. */
   private async whereToLearn(spell: Spell): Promise<void> {
     const person = this.people.find((p) => p.teaches === spell);
-    if (!person) return;
+    if (person) await this.whereIs(person, `rune.${spell}`);
+  }
+
+  private async whereIs(person: Person, icon: string): Promise<void> {
     await this.panels.map(
-      `${this.panels.img(`rune.${spell}`)}${this.header(person)}`,
+      `${this.panels.img(icon)}${this.header(person)}`,
       this.map,
       this.whereabouts(),
       [{ id: person.id, mark: toMark(person.x, person.y), open: true }],
@@ -1039,6 +1086,20 @@ export class Game {
     }
   }
 
+  /** A handful of paper lanterns, let go one after another, that drift up out of sight. */
+  private lanterns(at: Point): void {
+    const from = project(at.x, at.y, this.levelAt(at) + 1);
+    for (let i = 0; i < 9; i++) {
+      const across = (((i * 7) % 9) - 4) * 5 * DETAIL;
+      const vy = -(34 + ((i * 5) % 7) * 4) * DETAIL;
+      this.effects.push({
+        ...{ sprite: `lantern.${i % 3}`, x: from.x, y: from.y, vx: across, vy },
+        ...{ age: -i * 0.22, life: 5.5 },
+      });
+    }
+    this.sparkle(at);
+  }
+
   private refuse(at: Point): void {
     this.show("cross", at, 0.5, -4, 0.6);
   }
@@ -1052,6 +1113,8 @@ export class Game {
   draw(scene: Scene): void {
     for (const batch of [scene.moving, scene.movingShadows, scene.followed, scene.signs])
       batch.clear();
+    scene.glowing.clear();
+    scene.glints = [];
     this.drawMage(scene);
     const float = Math.round(Math.sin(this.clock * 3) * 1.5 * DETAIL);
     const invite = (sprite: string, x: number, y: number, z: number) => {
@@ -1071,6 +1134,7 @@ export class Game {
       const frame = Math.floor((this.hour % 12) * 2);
       scene.moving.add(this.atlas.get("clock.hands"), hands.x, hands.y, hands.depth, frame);
     }
+    if (!this.indoors) this.glade.show(scene, this.clock);
     if (!this.indoors) for (const animal of this.animals) this.drawAnimal(scene, animal);
     for (const person of this.around) {
       if (person.id !== TREE) addPerson(scene, this.atlas, person.id, person.walker);
@@ -1084,10 +1148,11 @@ export class Game {
     this.markSquares(scene);
     if (this.tool) {
       const at = place(this.mage.x, this.mage.y, this.mage.z);
-      const icon = `${isCrop(this.tool) || isPiece(this.tool) ? "icon" : "rune"}.${this.tool}`;
+      const icon = `${isCrop(this.tool) || isPiece(this.tool) || isCharm(this.tool) ? "icon" : "rune"}.${this.tool}`;
       scene.signs.add(this.atlas.get(icon), at.x, at.y - 60 * DETAIL + float, 0);
     }
     for (const e of this.effects) {
+      if (e.age < 0) continue;
       const [x, y] = [Math.round(e.x + e.vx * e.age), Math.round(e.y + e.vy * e.age)];
       const sprite = this.atlas.get(e.sprite);
       const frame = Math.min(sprite.frames - 1, Math.floor((e.age / e.life) * sprite.frames));
@@ -1157,9 +1222,40 @@ export class Game {
         if (this.works(tool, col, row)) mark({ x: col, y: row });
   }
 
-  /** For the browser tests and for playing about: everything taught. */
-  learnEverything(): void {
+  async openOptions(): Promise<void> {
+    if (!this.panels.open && !this.busy) await openOptions(this.panels, this);
+  }
+
+  /** For playing about, from the options: nobody has to be found first. */
+  learnAllSpells(): void {
     for (const spell of SPELLS) this.learned.add(spell);
+    this.onChange();
+  }
+
+  /** The tree of what there is to find out, from anywhere; or where to begin. */
+  async openTree(): Promise<void> {
+    if (this.panels.open || this.busy) return;
+    this.drop();
+    if (this.known.size) return this.glade.openTree();
+    await this.panels.map(this.panels.img("spirit.moss.1.sit"), this.map, this.whereabouts(), [
+      { id: "spirit", mark: toMark(SLEEPER.x, SLEEPER.y), open: true },
+    ]);
+  }
+
+  private async wakeSpirit(): Promise<void> {
+    const { panels } = this;
+    const img = panels.img.bind(panels);
+    await this.glade.wake(() => panels.lesson(img("spirit.moss.1.idle"), spiritLesson(img)));
+  }
+
+  /** For playing about, from the options. */
+  learnTree(): void {
+    this.glade.knowAll();
+  }
+
+  /** For the browser tests: every spell, and everywhere to go with them. */
+  learnEverything(): void {
+    this.learnAllSpells();
     for (const { id } of PLACES) this.reached.add(id);
     this.onChange();
   }

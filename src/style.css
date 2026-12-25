@@ -114,6 +114,7 @@ nav button.unknown img {
 }
 
 .basket,
+.gear,
 .sums {
   position: fixed;
   top: max(10px, env(safe-area-inset-top));
@@ -199,8 +200,15 @@ nav button.unknown img {
   opacity: 0.4;
 }
 
+.gear {
+  right: 10px;
+  width: 50px;
+  height: 50px;
+}
+
 .sums {
   right: 10px;
+  margin-top: 58px;
   min-height: 44px;
   padding: 0 12px;
   font-weight: 700;
@@ -365,6 +373,69 @@ h2 {
   background: #54408c;
 }
 
+.choices button.lit {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 3px var(--gold);
+}
+
+.choices .stack {
+  position: relative;
+}
+
+/* ---- the tree of what there is to find out */
+
+.sheet.tree .picture {
+  /* Never so small that it cannot be touched: it scrolls instead. */
+  --room: max(calc(100dvh - 60px), 500px);
+  flex-shrink: 0;
+}
+
+.sheet.tree .close {
+  position: sticky;
+  top: 0;
+  right: auto;
+  order: -1;
+  flex-shrink: 0;
+  align-self: flex-end;
+  margin-bottom: -56px;
+  z-index: 1;
+}
+
+.branch {
+  cursor: pointer;
+  transform-box: fill-box;
+}
+
+.branch circle,
+.branch .price {
+  fill: #fffaf0;
+  stroke: var(--edge);
+  stroke-width: 3;
+}
+
+.branch .price {
+  stroke-width: 2;
+}
+
+.branch.known circle {
+  fill: #c6e89a;
+  stroke: #4f8f3c;
+}
+
+.branch.shut {
+  cursor: default;
+}
+
+.branch.shut circle {
+  fill: #efe2bd;
+  stroke: #cdbb95;
+}
+
+.branch.shut image {
+  filter: grayscale(1);
+  opacity: 0.5;
+}
+
 .page {
   width: 100%;
   min-height: 250px;
@@ -447,6 +518,167 @@ h2 {
 
 .sheet footer i.on {
   background: var(--ink);
+}
+
+/* ---- a spirit's cards */
+
+.sheet.program {
+  width: min(560px, 100vw - 16px);
+}
+
+.program > * {
+  flex-shrink: 0;
+}
+
+.program header {
+  padding-right: 56px;
+}
+
+.program header button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 48px;
+  padding: 0 10px;
+  font-size: 20px;
+  background: #fffaf0;
+}
+
+.program .row,
+.program .ways,
+.program .tray {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 7px;
+}
+
+.program .row {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 6px;
+  border-radius: 14px;
+  background: #a9d495;
+  box-shadow: inset 0 0 0 3px #6a9a3f;
+}
+
+.program .ways {
+  min-height: 78px;
+}
+
+.program .tray {
+  width: 100%;
+  padding-top: 12px;
+  border-top: 3px dashed rgb(38 30 44 / 0.4);
+}
+
+.program .card {
+  box-sizing: border-box;
+  width: 60px;
+  height: 74px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  background: #fff3c9;
+}
+
+.program .card.decides {
+  background: #dccdf7;
+}
+
+.program i.card {
+  border: 3px dashed rgb(38 30 44 / 0.3);
+  border-radius: 12px;
+  background: none;
+}
+
+.program i.next {
+  border-color: rgb(38 30 44 / 0.7);
+}
+
+.program .card.lit {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 3px var(--gold);
+}
+
+.program .tool {
+  width: 48px;
+  height: 48px;
+}
+
+.program .tool:disabled {
+  opacity: 0.3;
+}
+
+.program .take {
+  width: 52px;
+  height: 44px;
+}
+
+@media (max-width: 430px) {
+  .program .card {
+    width: 46px;
+    height: 66px;
+  }
+  .program .row,
+  .program .ways,
+  .program .tray {
+    gap: 4px;
+  }
+  .program .again {
+    display: none;
+  }
+}
+
+/* ---- the options */
+
+.options > * {
+  flex-shrink: 0;
+}
+
+.options .back {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  width: 44px;
+  height: 44px;
+}
+
+.options .back svg {
+  transform: scaleX(-1);
+}
+
+.options > button[data-id] {
+  display: grid;
+  grid-template-columns: 36px 1fr 28px;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 6px 14px;
+  font-size: 21px;
+  font-weight: 700;
+  text-align: left;
+  justify-items: start;
+  background: #fffaf0;
+}
+
+.options > button:disabled {
+  cursor: default;
+  background: #dff0c8;
+}
+
+.options p {
+  margin: 0;
+  text-align: center;
+  line-height: 1.4;
+}
+
+.options a {
+  color: #2b6592;
+  overflow-wrap: anywhere;
 }
 
 /* ---- who to be */

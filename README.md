@@ -45,8 +45,31 @@ spells. Tapping somebody again repeats their lesson.
 - Tap a seed or a rune, then what it is for. The squares it would work on are
   marked. Tap it again, or press Escape, to put it down.
 - What you carry is always shown in the upper left, in three groups: Crops,
-  Household Items and Machines. There are no machines yet; the groups are listed
-  in `src/game/inventory.ts`.
+  Household Items and Machines. The groups are listed in `src/game/inventory.ts`.
+- **Spirits and light** are the machines of this island. A spirit sleeps by the old sundial;
+  a sum wakes it. It does what the cards in its row say, one after another and then again from
+  the first, and it does what it was told and not what was meant (`src/world/spirits.ts`).
+  Tap it, or its stone, to change its cards. Over its head is the card it is at.
+- Around it grows what works by light (`src/world/charms.ts`). A beam is yes and no beam is no;
+  it goes straight on until something is in the way. With one of them in hand, tap the ground to
+  plant it and tap it again to turn it; with nothing in hand, tap it to touch, turn or take it.
+- What there is to find out is a tree (`src/game/tree.ts`), behind the first button under
+  Machines. It is paid for in crops. Before each is hers it is followed through once on paper
+  (`src/spells/trace.ts`): what will the spirit have done, or which flowers will be lit?
+
+  | Card | | Light | |
+  |---|---|---|---|
+  | pick, bring home | doing one thing and then another | bloom | on, while the sun is up |
+  | sow, grow | the garden, kept going | touchstone | a switch, for a hand or a spirit |
+  | repeat | a loop that is counted | mirror | turns a corner |
+  | if | this one only when it is so | moonbud | not |
+  | wait | until light comes to its stone | prism | or, and every way at once |
+  | touch | the nearest touchstone: how spirits tell each other things | crystal | and |
+  | | | skylily | lets lanterns go when it is lit |
+
+  Two moonbuds that face each other remember, and one that shines on itself blinks.
+- A spirit never does a sum for anybody. It grows things with drops of light, and it is given
+  those ten at a time, for an addition.
 - Tap any building to go in at its door, and stand on the mat to come out. No two
   are alike: homes are furnished by `src/world/furnish.ts`, and the rest are listed in
   `src/world/interiors.ts`. The furniture in other people's
@@ -79,7 +102,9 @@ spells. Tapping somebody again repeats their lesson.
 - The sample sum picked at the start sets how hard things are. Inside that
   choice the game climbs after four clean casts and eases after two stumbles,
   and does not say so. The button in the corner changes it.
-- Nothing is said in words, only numbers, pictures and names.
+- Nothing is said in words, only numbers, pictures and names. The exception is the options
+  menu, behind the gear in the upper right (`src/ui/options.ts`): it says what the game is,
+  and its Debug sheet enables all the spells or the whole tree at once, until the page is reloaded.
 
 These come from v1's design and playtest notes (`git show v1:docs/GAME_DESIGN.md`).
 
@@ -121,7 +146,11 @@ add a thing: write its model in `tools/assets/models/`, name it in
 colours is an atlas of depths, so each pixel of a sprite knows how far away it
 is, and the graphics card's depth buffer decides what hides what. Someone can
 stand on a cliff edge, under a roof's eave or behind a fence rail with no
-special cases. It is a few hundred lines of WebGL 2 and there is no game
+special cases. Light is worked out
+last, once for each pixel that shows: from its depth it is known where in the
+world it is, and the atlas also says which way it faces, so lamps light what is
+turned to them and the sun comes in at the windows. What the light is at each
+hour is in `src/world/daylight.ts`. It is a few hundred lines of WebGL 2 and there is no game
 engine underneath.
 
 **The rules do not know about the screen** (`src/world/`). The land is drawn up

@@ -4,7 +4,7 @@
 /** What the far places are known by: the city's walls and clock, the port's light and ship, the dome. */
 
 import { grain, hash, length, noise } from "../noise";
-import { type Color, MID, Model, UNLIT, VOXEL } from "../voxel";
+import { CLOTH, type Color, MID, Model, SHINES, UNLIT, VOXEL } from "../voxel";
 
 const TIMBER = 0x7a5236;
 const GLASS = 0x9fd6e0;
@@ -139,7 +139,7 @@ export function clockTower(): Model {
       }
       for (const up of [52, 78]) {
         const pane = length(across + MID, Math.max(0, z - up - 5, up - 6 - z));
-        if (pane < 3.4) return Math.abs(across + MID) < 0.6 ? 0xe6dece : DARK_GLASS;
+        if (pane < 3.4) return Math.abs(across + MID) < 0.6 ? 0xe6dece : DARK_GLASS | SHINES;
         if (pane < 5) return 0xe6dece;
       }
       // Pale stone up the corners, warm brick between.
@@ -229,7 +229,7 @@ export function lighthouse(): Model {
         if (arch < 8.5) return 0xb7afa0;
         for (const up of [62, 94]) {
           const pane = length(across, z - up);
-          if (pane < 3) return DARK_GLASS;
+          if (pane < 3) return DARK_GLASS | SHINES;
           if (pane < 4.6) return 0xb7afa0;
         }
       }
@@ -239,7 +239,7 @@ export function lighthouse(): Model {
     if (z >= BODY + 3 && z < BODY + 11 && d > 17.5 && d < 19)
       return z >= BODY + 10 || ((angle + 4) * 6) % 1 < 0.2 ? 0x4b4a55 : null;
     if (z >= BODY && z < LAMP && d < 11)
-      return ((angle + 4) * 1.6) % 1 < 0.12 ? 0x4b4a55 : d > 9 ? 0xffe9a8 : null;
+      return ((angle + 4) * 1.6) % 1 < 0.12 ? 0x4b4a55 : d > 9 ? 0xffe9a8 | SHINES : null;
     if (z >= LAMP && z < LAMP + 18)
       return d < 14 * Math.sqrt(1 - (z - LAMP) / 18) ? 0xb8453c : null;
     return z >= LAMP + 18 && d < 1.4 && z < 170 ? 0x4b4a55 : null;
@@ -265,7 +265,7 @@ export function ship(): Model {
     if (z < 5) return 0x5b2f2a;
     // Ports along her side, and the great cabin's lights at her stern.
     if (y > -40 && y < 40 && z >= 10 && z < 15 && (y + 80) % 16 < 5) return 0x3b2a28;
-    if (y < -48 && z >= 23 && z < 30 && (y + 100) % 9 < 5) return GLASS;
+    if (y < -48 && z >= 23 && z < 30 && (y + 100) % 9 < 5) return GLASS | SHINES;
     return (z + 40) % 4 < VOXEL
       ? 0x6d4229
       : hash(x >> 3, y >> 3, z >> 2, 91) > 0.5
@@ -295,8 +295,8 @@ export function ship(): Model {
         const belly = 3 + 7 * Math.sin(t * Math.PI) * (1 - (across / reach) ** 2);
         if (Math.abs(across) < reach && Math.abs(off - belly) < 0.9) {
           // Shaded by hand: lit by its shape, thin cloth comes out in rings.
-          if (Math.abs(across % 11) < 0.6) return 0xcbbd9c | UNLIT;
-          return (t > 0.3 + across * 0.006 ? 0xfaf3e0 : 0xddd0b4) | UNLIT;
+          if (Math.abs(across % 11) < 0.6) return 0xcbbd9c | CLOTH;
+          return (t > 0.3 + across * 0.006 ? 0xfaf3e0 : 0xddd0b4) | CLOTH;
         }
       }
       if (z >= top - 9 && z < top - 1 && off > 0 && off < 17 - Math.abs(z - top + 5) * 2)
@@ -349,7 +349,7 @@ export function observatory(): Model {
       const part = ((angle / Math.PI) * 8 + 0.5) % 1;
       if (part < 0.14 || part > 0.86) return 0xd8d0c0;
       if (z >= 14 && z < 30 && Math.abs(part - 0.5) < 0.13)
-        return z >= 21 && z < 22 ? 0xf8f2e2 : z > 22 ? GLASS : DARK_GLASS;
+        return z >= 21 && z < 22 ? 0xf8f2e2 : (z > 22 ? GLASS : DARK_GLASS) | SHINES;
       return noise(x + 90, y + 90, z, 7, 94) > 0.7 ? 0xe4ddd0 : 0xefe9dd;
     }
     const shell = length(d, (z - DRUM) * 0.84);

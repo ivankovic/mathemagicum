@@ -631,6 +631,111 @@ const scenarios: Record<string, Scenario> = {
       same("spell and carrots left", after, [true, 1]);
     },
   },
+  "a spirit woken, set to work, and its bowl emptied": {
+    from: [18.5, 34.5],
+    async play(page) {
+      await touch(page, 15.5, 33.5);
+      await answer(page);
+      await page.waitForSelector('[aria-label="Lesson"]');
+      for (let i = 0; i < 4; i++) await page.click(".next");
+      // It has its first two cards already.
+      same("cards", await page.locator(".row button").count(), 2);
+      await page.screenshot({ path: join(SHOTS, "spirit.png") });
+      await page.click(".close");
+      await page.waitForFunction(
+        () => (window.__mathemagicum.game.glade.spirits.all[0]?.bowl.get("carrot") ?? 0) >= 2,
+        undefined,
+        { timeout: 40_000 },
+      );
+      await touch(page, 15.5, 33.5);
+      await page.click('[data-ask="bowl"]');
+      await page.click(".close");
+      const carrots = await page.evaluate(() => window.__mathemagicum.game.basket.get("carrot"));
+      if (!carrots || carrots < 2) throw new Error(`${carrots} carrots in the basket`);
+
+      // The tree: too dear, and then not.
+      await page.evaluate(() => window.__mathemagicum.game.basket.clear());
+      await page.click("[data-tree]");
+      await page.click('.branch[data-id="sow"]');
+      same("still at the tree", await page.locator(".tree").count(), 1);
+      await page.click(".close");
+      await page.evaluate(() => window.__mathemagicum.game.carry("carrot", 4));
+      await page.click("[data-tree]");
+      await page.screenshot({ path: join(SHOTS, "tree.png") });
+      await page.click('.branch[data-id="sow"]');
+      await answer(page, "trace");
+      await page.waitForSelector('.branch.known[data-id="sow"]');
+      await page.click(".close");
+      const left = await page.evaluate(() => window.__mathemagicum.game.basket.get("carrot"));
+      same("carrots left", left, 0);
+    },
+  },
+  "a touchstone, a moonbud and a skylily, and a spirit that waits for them": {
+    from: [42.5, 42.5],
+    async play(page) {
+      await page.evaluate(() => window.__mathemagicum.game.learnTree());
+      const put = async (name: string, ...at: readonly [number, number][]) => {
+        await page.click(`[data-item="${name}"]`);
+        for (const [x, y] of at) await touch(page, x, y);
+        await page.click(`[data-item="${name}"]`);
+      };
+      // They face +x when they are first put down.
+      await put("touch", [40.5, 41.5]);
+      await put("moonbud", [42.5, 41.5]);
+      await put("spirit", [45.5, 41.5]);
+      const lit = () =>
+        page.waitForFunction(
+          () => window.__mathemagicum.game.glade.charms.at(45, 41)?.lit.size === 1,
+        );
+      await lit();
+
+      // Teach it: wait, and then touch the stone, which puts its own light out.
+      await touch(page, 45.5, 41.5);
+      await page.click('.tray [data-card="wait"]');
+      await page.click('.tray [data-card="repeat"]');
+      await page.click('.ways [aria-label="repeat 3"]');
+      await page.click('.ways [data-tool="out"]');
+      await page.click('.tray [data-card="flip"]');
+      const program = () =>
+        page.evaluate(() =>
+          window.__mathemagicum.game.glade.spirits.all.at(-1)?.program.map((c) => c.do),
+        );
+      same("its cards", await program(), ["wait", "flip"]);
+      await page.click(".close");
+      await page.waitForFunction(() => {
+        const { charms } = window.__mathemagicum.game.glade;
+        return charms.at(40, 41)?.on && charms.at(45, 41)?.lit.size === 0;
+      });
+      // Touched again by hand, there is light again.
+      await touch(page, 40.5, 41.5);
+      await page.click('[data-id="touch"]');
+      await lit();
+    },
+  },
+  "every spell from the options, and what the game is": {
+    from: [24.5, 30.5],
+    async play(page) {
+      const unknown = () => page.locator("nav .unknown").count();
+      same("spells still to learn", await unknown(), 4);
+      await page.click(".gear");
+      await page.screenshot({ path: join(SHOTS, "options.png") });
+      await page.click('[data-id="about"]');
+      await page.waitForSelector(".options a");
+      await page.screenshot({ path: join(SHOTS, "about.png") });
+      await page.click(".back");
+      await page.click('[data-id="debug"]');
+      await page.click('[data-id="spells"]');
+      await page.waitForSelector('[data-id="spells"]:disabled');
+      await page.screenshot({ path: join(SHOTS, "debug.png") });
+      await page.click(".close");
+      same("sheets left open", await page.locator(".sheet").count(), 0);
+      same("spells still to learn", await unknown(), 0);
+      // And one nobody taught can be cast.
+      await tool(page, "clock");
+      await page.click('.pick[data-id="3"]');
+      await answer(page);
+    },
+  },
   "Bruno comes over, on a phone on its side": {
     from: [24.5, 30.5],
     phone: true,
@@ -638,10 +743,12 @@ const scenarios: Record<string, Scenario> = {
       // Three groups in the corner, and still clear of the sums on the narrowest phone.
       await page.setViewportSize({ width: 360, height: 740 });
       await page.waitForFunction(() => {
-        const [basket, sums] = [".basket", ".sums"].map((q) =>
+        const [basket, sums, gear] = [".basket", ".sums", ".gear"].map((q) =>
           document.querySelector(q)?.getBoundingClientRect(),
         );
-        return basket && sums && basket.width > 0 && basket.right < sums.left;
+        if (!basket || !sums || !gear) return false;
+        const clear = basket.right < Math.min(sums.left, gear.left) && gear.bottom < sums.top;
+        return basket.width > 0 && clear;
       });
       await page.setViewportSize({ width: 844, height: 390 });
       await page.waitForFunction(() => {

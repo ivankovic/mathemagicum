@@ -10,7 +10,7 @@ import { Input } from "./input";
 import { buildRoomScene, buildScene, layRoom, layThings, place } from "./scene";
 import { Hud } from "./ui/hud";
 import { Panels } from "./ui/panel";
-import { indoorLight, lampsAt, lightAt } from "./world/daylight";
+import { daylightAt, indoorLight, sunbeamAt } from "./world/daylight";
 import { buildIsland } from "./world/island";
 import { type Point, project, screenToGround } from "./world/iso";
 import { shadeAt } from "./world/regions";
@@ -71,8 +71,11 @@ async function start(): Promise<void> {
     panels,
     (tool) => void game.take(tool),
     () => void (panels.open || game.chooseSums()),
+    () => void game.openOptions(),
+    () => void game.openTree(),
   );
-  game.onChange = () => hud.show({ ...game, sample: SAMPLES[game.ladder.band] ?? "" });
+  game.onChange = () =>
+    hud.show({ ...game, known: game.known, sample: SAMPLES[game.ladder.band] ?? "" });
   game.onChange();
   const input = new Input(canvas, () => panels.open);
   window.addEventListener("keydown", (event) => {
@@ -158,23 +161,34 @@ async function start(): Promise<void> {
       const step = Math.floor((now - marker.since) / 110) % MARKER_FRAMES;
       scene.moving.add(atlas.get("marker"), spot.x, spot.y, spot.depth + 3, step);
     }
-    const shade = game.indoors ? 0 : shadeAt(mage.x, mage.y);
+    const daylight = daylightAt(game.hour);
+    // By night there is less for the trees to keep out.
+    const shade = game.indoors ? 0 : shadeAt(mage.x, mage.y) * (1 - 0.6 * daylight.lamps);
     renderer.render(scene, renderer.corner(focus.x, focus.y), Math.floor(now / 170), {
       ...(game.indoors
         ? {
-            light: indoorLight(game.hour, room.fires),
-            // A fire can be seen to be lit by day as well.
-            lamps: Math.max(0.45, lampsAt(game.hour)),
+            daylight: {
+              ...daylight,
+              sky: indoorLight(game.hour, room.fires),
+              key: [0, 0, 0] as const,
+              // A fire can be seen to be lit by day as well.
+              lamps: Math.max(0.2, daylight.lamps),
+            },
+            sunbeam: sunbeamAt(game.hour),
             beyond: DARK,
+            wild: 0,
           }
         : {
-            light: lightAt(game.hour).map((c, i) => c * (1 - shade * (GLOOM[i] ?? 0))) as [
-              number,
-              number,
-              number,
-            ],
-            lamps: lampsAt(game.hour),
+            daylight: {
+              ...daylight,
+              sky: daylight.sky.map((c, i) => c * (1 - shade * (GLOOM[i] ?? 0))) as [
+                number,
+                number,
+                number,
+              ],
+            },
             beyond: SEA,
+            wild: Math.max(shade, daylight.lamps),
           }),
     });
   };

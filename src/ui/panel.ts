@@ -10,6 +10,7 @@
  */
 
 import type { Atlas } from "../engine/atlas";
+import { TREE_SIZE } from "../game/tree";
 import { COINS, coin } from "../shop/money";
 import { face } from "../spells/clock";
 import { type Mark, mapSheet, onMap } from "../spells/portal";
@@ -22,10 +23,25 @@ export interface Choice {
   html: string;
   /** For a screen reader. */
   label: string;
+  /** How it is set now. */
+  lit?: boolean;
 }
 
 export interface Page {
   html: string;
+}
+
+export interface TreeBranch {
+  id: string;
+  /** Its sprite, and a small one in the corner. */
+  icon: string;
+  badge?: string | undefined;
+  x: number;
+  y: number;
+  /** What it needs before it. */
+  after: readonly string[];
+  state: "known" | "open" | "shut";
+  costs: readonly { good: string; count: number; held: number }[];
 }
 
 export interface MapPlace {
@@ -35,9 +51,9 @@ export interface MapPlace {
   open: boolean;
 }
 
-const CHECK = `<svg viewBox="0 0 24 24"><path d="M4 13l5 6L20 5"/></svg>`;
+export const CHECK = `<svg viewBox="0 0 24 24"><path d="M4 13l5 6L20 5"/></svg>`;
 const BACK = `<svg viewBox="0 0 24 24"><path d="M9 5l-7 7 7 7h13V5zM12 9l6 6m0-6l-6 6"/></svg>`;
-const NEXT = `<svg viewBox="0 0 24 24"><path d="M8 4l9 8-9 8"/></svg>`;
+export const NEXT = `<svg viewBox="0 0 24 24"><path d="M8 4l9 8-9 8"/></svg>`;
 const CLOSE = `<svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg>`;
 
 const svg = (width: number, height: number, inside: string) =>
@@ -181,10 +197,11 @@ export class Panels {
   ): Promise<string | null> {
     return this.sheet<string>(label, closable, (sheet, finish) => {
       sheet.innerHTML = `<header>${header}</header><div class="choices"></div>`;
-      for (const { id, html, label } of choices) {
+      for (const { id, html, label, lit } of choices) {
         const button = document.createElement("button");
         button.innerHTML = html;
         button.dataset.id = id;
+        if (lit) button.classList.add("lit");
         button.setAttribute("aria-label", label);
         button.onclick = () => finish(id);
         sheet.querySelector(".choices")?.append(button);
@@ -334,6 +351,60 @@ export class Panels {
       }
       sheet.innerHTML = `<header>${this.img("rune.clock")}</header>${svg(360, 360, inside)}`;
       this.picks(sheet, (id) => finish(Number(id)));
+      return undefined;
+    });
+  }
+
+  /**
+   * The tree of what there is to find out. The answer is the one touched, if it is known already or
+   * can be paid for; touching any other only shakes it.
+   */
+  tree(branches: readonly TreeBranch[]): Promise<string | null> {
+    return this.sheet<string>("Tree", true, (sheet, finish) => {
+      const { width, height } = TREE_SIZE;
+      const at = new Map(branches.map((b) => [b.id, b]));
+      let inside = "";
+      for (const { x, y, after, state } of branches)
+        for (const before of after) {
+          const from = at.get(before);
+          if (!from) continue;
+          const line = state === "known" ? "#8a5f3a" : state === "open" ? "#a9835c" : "#dccba4";
+          const bend = 44;
+          inside += `<path d="M${from.x} ${from.y}C${from.x} ${from.y - bend} ${x} ${y + bend} ${x} ${y}" fill="none" stroke="${line}" stroke-width="${state === "shut" ? 6 : 10}" stroke-linecap="round"/>`;
+        }
+      for (const { id, icon: name, badge, x, y, state, costs } of branches) {
+        const icon = this.atlas.get(name);
+        const big = 42 / Math.max(icon.width, icon.height);
+        const [w, h] = [icon.width * big, icon.height * big];
+        const price = costs
+          .map(({ good, count, held }, i) => {
+            const px = x + (i - (costs.length - 1) / 2) * 44;
+            return `<image href="${this.atlas.url(`icon.${good}`)}" x="${px - 20}" y="${y + 28}" width="20" height="20"/>${text(px + 9, y + 39, count, 17, held < count ? "#d0473f" : "#2e2140")}`;
+          })
+          .join("");
+        const wide = costs.length * 44 + 4;
+        const tag = `<rect class="price" x="${x - wide / 2}" y="${y + 27}" width="${wide}" height="23" rx="8"/>`;
+        const corner = badge
+          ? `<image href="${this.atlas.url(badge)}" x="${x + 6}" y="${y - 32}" width="26" height="26"/>`
+          : "";
+        inside += `<g class="branch ${state}" role="button" aria-label="${id}" data-id="${id}"><circle cx="${x}" cy="${y}" r="31"/><image href="${this.atlas.url(name)}" x="${x - w / 2}" y="${y - h / 2}" width="${w}" height="${h}"/>${corner}${state === "open" ? tag + price : ""}</g>`;
+      }
+      sheet.classList.add("tree");
+      sheet.innerHTML = svg(width, height, inside);
+      for (const spot of sheet.querySelectorAll<SVGElement>(".branch"))
+        spot.addEventListener("click", () => {
+          const branch = at.get(spot.dataset.id ?? "");
+          const can = branch?.costs.every(({ count, held }) => held >= count);
+          if (branch && (branch.state === "known" || (branch.state === "open" && can)))
+            return finish(branch.id);
+          spot.classList.remove("wrong");
+          void spot.getBoundingClientRect();
+          spot.classList.add("wrong");
+        });
+      // It grows from the bottom, so where it does not all fit, that is where to start.
+      requestAnimationFrame(() => {
+        sheet.scrollTop = sheet.scrollHeight;
+      });
       return undefined;
     });
   }

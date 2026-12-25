@@ -4,7 +4,7 @@
 /** Everything with four walls and a door: how one is built, and the kinds there are. */
 
 import { grain, hash, length, noise } from "../noise";
-import { type Color, MID, Model, VOXEL } from "../voxel";
+import { type Color, MID, Model, SHINES, VOXEL } from "../voxel";
 
 export const TIMBER = 0x7a5236;
 const WOOD: readonly Color[] = [0x9c7146, 0xa87c4f, 0xb28859];
@@ -445,7 +445,7 @@ export function dwelling(look: House, yard: readonly [number, number] = [0, 0]):
       const cross = [along + up, along - up].some((v) => Math.abs(((v + 60) % 5) - 2.5) > 2.1);
       if (cross) return frame;
     } else if (Math.abs(along) < 1 || Math.abs(up) < 1) return frame;
-    return up > 1 ? 0x9fd6e0 : 0x79b9cc;
+    return (up > 1 ? 0x9fd6e0 : 0x79b9cc) | SHINES;
   };
   const fits = (along: number, up: number) =>
     look.panes === "round" || (look.panes === "arched" && up > 0)

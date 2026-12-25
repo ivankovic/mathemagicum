@@ -93,3 +93,11 @@ export const gardening = (img: Img): Page[] => [
   strip(stack(img("crop.carrot.2"), img("hand")), img("basket", 3)),
   strip(img("basket", 3), stack(img("vera.1.idle"), img("coin")), img("icon.chair")),
 ];
+
+/** The first spirit's own: it can be shown what to do, and it does it, and does it again. */
+export const spiritLesson = (img: Img): Page[] => [
+  strip(img("card.pick", 3), stack(img("crop.carrot.2"), img("hand")), img("spirit.moss.1.idle")),
+  strip(img("icon.spirit", 3), img("spirit.moss.1.idle"), img("charm.spirit.0")),
+  strip(img("card.pick", 3), img("icon.spirit", 3), img("card.repeat", 3)),
+  strip(stack(img("charm.spirit.0"), img("hand")), img("basket", 3)),
+];

@@ -57,6 +57,8 @@ export class World {
   readonly soil = new Set<number>();
   readonly props: Prop[] = [];
   private readonly plants = new Map<number, Plant>();
+  /** Where there is something that works by light. */
+  private readonly taken = new Set<number>();
   /** Which prop can be cleared from which tile, as of version `indexed`. */
   private readonly clearables = new Map<number, Prop>();
   /** The tiles with something standing on them, as of then too. */
@@ -137,10 +139,30 @@ export class World {
       yield { ...plant, col: key % this.size, row: Math.floor(key / this.size) };
   }
 
+  /** Level ground with nothing on it, whatever it is made of. */
+  isFree(col: number, row: number): boolean {
+    if (this.tile(col, row).kind !== "land" || !this.isOpen(col, row)) return false;
+    this.index();
+    const key = col + row * this.size;
+    return !this.plants.has(key) && !this.taken.has(key) && !this.standing.has(key);
+  }
+
+  /** Stand something on a tile that is free. */
+  occupy(col: number, row: number): void {
+    this.taken.add(col + row * this.size);
+    this.addObstacle({ x: col + 0.5, y: row + 0.5, radius: 0.34 });
+  }
+
+  vacate(col: number, row: number): void {
+    if (!this.taken.delete(col + row * this.size)) return;
+    // There was nothing else on the tile, or it would not have been free.
+    this.obstacles.delete(col + row * this.size);
+  }
+
   /** A seed wants grass or dug earth, level and with nothing on it. */
   canPlant(col: number, row: number): boolean {
     if (this.tile(col, row).kind !== "land" || !this.isOpen(col, row)) return false;
-    if (this.plantAt(col, row)) return false;
+    if (this.plantAt(col, row) || this.taken.has(col + row * this.size)) return false;
     for (const [dx, dy] of [
       [0, 0],
       [1, 0],

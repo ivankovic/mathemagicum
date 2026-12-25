@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 import { hash, length, noise } from "../noise";
-import { MID, Model, VOXEL } from "../voxel";
+import { MID, Model, SHINES, VOXEL } from "../voxel";
 import { TIMBER, wood } from "./houses";
 
 /** Anton's: round, of stone, with a gallery to measure the land from and a flag over it. */
@@ -82,7 +82,7 @@ export function tower(): Model {
     }
     if (arch < 11 && y < face + 1.5) return 0x8f8780;
     const pane = length(across, Math.max(0, z - 58, 53 - z));
-    if (pane < 4.5) return y >= face ? -1 : Math.abs(x + MID) < 0.6 ? 0xf8f2e2 : 0x79b9cc;
+    if (pane < 4.5) return y >= face ? -1 : Math.abs(x + MID) < 0.6 ? 0xf8f2e2 : 0x79b9cc | SHINES;
     if (pane < 6.5 && y < face + 1) return 0xe6dece;
     return null;
   });
@@ -141,7 +141,7 @@ export function lamp(): Model {
       return d > 2.6 && d < 4 && Math.abs(x + MID) > 2.6 && Math.abs(y + MID) > 2.6
         ? 0x4b4a55
         : d < 3
-          ? 0xffe08a
+          ? 0xffe08a | SHINES
           : null;
     return d < 5.5 - (z - 41) * 1.1 ? 0x4b4a55 : null;
   });
