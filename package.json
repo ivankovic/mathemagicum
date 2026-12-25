@@ -1,6 +1,6 @@
 {
   "name": "mathemagicum",
-  "version": "0.0.0",
+  "version": "2.0.0-dev",
   "private": true,
   "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
@@ -12,16 +12,12 @@
     "dev": "bunx --bun vite",
     "build": "bunx --bun vite build",
     "preview": "bunx --bun vite preview",
+    "assets": "bun tools/assets/build.ts",
     "test": "bun test",
-    "test:coverage": "bun test --coverage",
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
-    "format": "biome format --write .",
-    "e2e": "bun run e2e/run.ts"
-  },
-  "dependencies": {
-    "phaser": "^3.90.0"
+    "e2e": "bun e2e/run.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^1.9.4",

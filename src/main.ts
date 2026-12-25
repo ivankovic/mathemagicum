@@ -1,151 +1,195 @@
 // SPDX-FileCopyrightText: 2026 Marko Ivankovic
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-import Phaser from "phaser";
-import { sound } from "./audio/sound";
-import { BootScene } from "./scenes/BootScene";
-import { GameScene } from "./scenes/GameScene";
-import { PlayersScene } from "./scenes/PlayersScene";
-import { FACE } from "./ui/parchment";
+import "./style.css";
+import { dressUp } from "./dresser/dresser";
+import { loadAtlas } from "./engine/atlas";
+import { Renderer, SEA } from "./engine/renderer";
+import { Game, SAMPLES } from "./game/game";
+import { Input } from "./input";
+import { buildRoomScene, buildScene, layRoom, layThings, place } from "./scene";
+import { Hud } from "./ui/hud";
+import { Panels } from "./ui/panel";
+import { indoorLight, lampsAt, lightAt } from "./world/daylight";
+import { buildIsland } from "./world/island";
+import { type Point, project, screenToGround } from "./world/iso";
+import { shadeAt } from "./world/regions";
+import type { Ground, World } from "./world/world";
 
-/**
- * How long the game will wait for its own lettering before starting anyway.
- *
- * The face is a twenty-kilobyte file on this device, preloaded by a tag in
- * the head, so this is never reached in practice. It exists because the one
- * thing worse than the wrong font is a game that does not start: a browser
- * with fonts switched off, a corrupt cache, a file that 404s after a bad
- * deploy — none of those is a reason a child cannot plant a carrot.
- */
-const FACE_WAIT_MS = 3000;
+const MARKER_FRAMES = 6;
+/** How far above her the camera looks indoors, so that the basket hides less of the room. */
+const LIFT = 56;
+/** Round the edges of a room. */
+const DARK = [0.15, 0.12, 0.2] as const;
+/** How much of each colour the grove's shade takes away. */
+const GLOOM = [0.42, 0.24, 0.2] as const;
 
-/**
- * Wait for the lettering before anything is written in it.
- *
- * Phaser measures a string when the text object is made and keeps what it
- * measured. So a label built while the face is still arriving is laid out in
- * the fallback and stays that way — the letters swap underneath it and the
- * box around them does not, which is how you get a caption sitting an inch
- * left of its own box. The title card is drawn during `preload`, before a
- * single asset has landed, so there is no later moment to do this at.
- */
-async function faceReady(): Promise<void> {
-  if (!document.fonts) return;
-  await Promise.race([
-    // The size is arbitrary and required: `load` takes a CSS font shorthand
-    // rather than a family, and a shorthand needs one.
-    document.fonts.load(`16px ${FACE}`),
-    new Promise((resolve) => setTimeout(resolve, FACE_WAIT_MS)),
-  ]);
-}
+/** What each kind of ground is on the map, taking turns at each step up a hill. */
+const ON_MAP: Record<Ground, readonly [string, string]> = {
+  grass: ["#74b454", "#5c9a48"],
+  dirt: ["#c7a372", "#c7a372"],
+  sand: ["#ead9a6", "#ead9a6"],
+  paved: ["#a9a39c", "#a9a39c"],
+  rock: ["#9a8d82", "#857a71"],
+  frost: ["#f5f9fb", "#d9e4ec"],
+};
 
-function boot(): Phaser.Game {
-  return new Phaser.Game({
-    type: Phaser.AUTO,
-    parent: "app",
-    pixelArt: true,
-    backgroundColor: "#000000",
-    // RESIZE, not FIT. FIT letterboxed a fixed 800x600 into whatever the screen
-    // was, which cost 60% of a portrait phone to black bars that no touch can
-    // reach, and scaled the whole UI by a fractional factor — 0.49 on a Pixel 5,
-    // so nothing was pixel-aligned and every touch target came out half the size
-    // it was drawn. Filling the viewport instead makes the game's coordinate
-    // space real CSS pixels: a 64px button is a 64px button, and the world is
-    // magnified by an integer camera zoom (see GameScene) so the art stays
-    // exactly pixel-aligned.
-    scale: {
-      mode: Phaser.Scale.RESIZE,
-      width: "100%",
-      height: "100%",
-    },
-    // >1 so steering with the joystick and tapping an action button at the same
-    // time both register (default of 1 only tracks a single pointer).
-    input: {
-      activePointers: 3,
-    },
-    scene: [BootScene, PlayersScene, GameScene],
-  });
-}
-
-/**
- * Drive the resize explicitly, all the way down.
- *
- * The ScaleManager is not told to notice its parent changed, because on an
- * orientation change the parent's new size is not reliably observed: the game
- * keeps its old dimensions while the browser scales the canvas element to fit,
- * which is the letterboxing that switching to RESIZE was meant to remove.
- *
- * **And the renderer is told too.** `scale.resize` sets the canvas and then
- * calls `refresh`, which in RESIZE mode overwrites the size it was just given
- * with the parent element's *last measured* bounds — and those are measured
- * afterwards, so on the turn of a phone they are the bounds from before it
- * turned. The renderer compares the size it is handed against its own, sees no
- * change, and keeps a portrait viewport on a landscape screen: the world draws
- * into the old rectangle and everything outside it is black. That is what a
- * playtest called "rotating the device breaks the game".
- */
-function fitToWindow(game: Phaser.Game): void {
-  game.scale.resize(window.innerWidth, window.innerHeight);
-  // To the canvas's own size, not to the window's. The renderer's scissor is
-  // computed against `gl.drawingBufferHeight`, so handing it a height the
-  // canvas has not taken yet puts the scissor off the bottom of the buffer —
-  // which is a black band exactly as tall as the screen used to be.
-  game.renderer.resize(game.canvas.width, game.canvas.height);
-}
-
-/**
- * Listen for the first real touch, so the music is allowed to start.
- *
- * Here, on `window`, rather than on a Phaser scene — and that distinction is
- * the entire reason this function exists rather than one line in a scene's
- * `create`.
- *
- * No browser will start audio before the page has been interacted with, and
- * they disagree about what counts. Chrome remembers that it happened and
- * will oblige some time later. WebKit only honours the permission inside the
- * *synchronous call stack of the event itself* — and WebKit is every browser
- * on an iPhone, because iOS allows no other engine, so Firefox and Chrome
- * there are Safari wearing a coat.
- *
- * Phaser cannot give us that stack. It listens to the DOM, queues what it
- * hears, and raises its own `pointerdown` during the next step of the game
- * loop, which is a `requestAnimationFrame` callback with no gesture attached
- * to it. Audio started from there works on a desktop and is silent on a
- * phone, which is the worst shape a bug can have: it cannot be seen from the
- * machine it is written on.
- *
- * `capture` so it runs on the way down, before anything else has a chance to
- * stop it, and three events because a tap, a touch and a key are all
- * somebody saying they are here. They stay attached: a tab left open
- * overnight comes back with its audio suspended, and the touch that returns
- * to it should bring the sound back with it.
- */
-function listenForTheFirstTouch(): void {
-  const wake = () => sound().unlock();
-  for (const event of ["pointerdown", "touchend", "keydown"]) {
-    window.addEventListener(event, wake, { capture: true, passive: true });
-  }
-  // And when the tab comes back. Returning to a backgrounded page is not a
-  // gesture, so this cannot *start* audio — but a context that was only
-  // suspended will resume, and one that WebKit marked `interrupted` for a
-  // phone call needs asking twice.
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) wake();
-  });
+/** The island from straight above, one pixel to a tile. */
+function drawMap(world: World): string {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = world.size;
+  const ink = canvas.getContext("2d");
+  if (!ink) return "";
+  for (let row = 0; row < world.size; row++)
+    for (let col = 0; col < world.size; col++) {
+      const tile = world.tile(col, row);
+      if (tile.kind === "water") ink.fillStyle = "#4aa3c8";
+      else if (tile.kind === "bridge") ink.fillStyle = "#a67c4e";
+      else if (tile.kind === "stairs") ink.fillStyle = "#c7a372";
+      else {
+        const [light, dark] = ON_MAP[world.corner(col, row)];
+        ink.fillStyle = tile.level % 2 || light === dark ? light : dark;
+      }
+      ink.fillRect(col, row, 1, 1);
+    }
+  return canvas.toDataURL();
 }
 
 async function start(): Promise<void> {
-  await faceReady();
-  listenForTheFirstTouch();
-  const game = boot();
-  window.addEventListener("resize", () => {
-    fitToWindow(game);
-    // And again on the next frame. The first pass runs before the browser
-    // has reflowed the canvas's parent, so the ScaleManager measures the
-    // bounds from before the turn; the second finds them settled. Doing it
-    // twice is cheap and does not depend on guessing when a reflow lands.
-    requestAnimationFrame(() => fitToWindow(game));
+  const canvas = document.querySelector("canvas");
+  const root = document.querySelector<HTMLElement>("#ui");
+  if (!canvas || !root) throw new Error("the page is incomplete");
+  const atlas = await loadAtlas();
+  const world = buildIsland();
+  const panels = new Panels(root, atlas);
+  const game = new Game(world, atlas, panels, drawMap(world));
+  const { mage } = game;
+  const outdoors = { scene: buildScene(world, atlas), laid: world.version };
+  const indoors = { scene: buildRoomScene(game.room, atlas), room: game.room, laid: -1 };
+  const hud = new Hud(
+    root,
+    panels,
+    (tool) => void game.take(tool),
+    () => void (panels.open || game.chooseSums()),
+  );
+  game.onChange = () => hud.show({ ...game, sample: SAMPLES[game.ladder.band] ?? "" });
+  game.onChange();
+  const input = new Input(canvas, () => panels.open);
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !panels.open && game.tool) void game.take(game.tool);
   });
+
+  let renderer = new Renderer(canvas, atlas);
+  const fit = () => renderer.resize(window.innerWidth, window.innerHeight, window.devicePixelRatio);
+  fit();
+  window.addEventListener("resize", fit);
+  // A tablet takes the graphics away from a page left in the background.
+  let lost = false;
+  canvas.addEventListener("webglcontextlost", (event) => {
+    event.preventDefault();
+    lost = true;
+  });
+  canvas.addEventListener("webglcontextrestored", () => {
+    renderer = new Renderer(canvas, atlas);
+    fit();
+    lost = false;
+  });
+
+  const target = (): Point => {
+    const at = project(mage.x, mage.y, mage.z);
+    return { x: at.x, y: at.y - (game.indoors ? LIFT : 0) };
+  };
+  const focus = target();
+  let marker: { at: Point; since: number } | null = null;
+  game.onTravel = async () => {
+    root.classList.add("travelling");
+    await new Promise((resolve) => setTimeout(resolve, 650));
+    root.classList.remove("travelling");
+    // The camera goes through as well, or it would sweep across the island after her.
+    requestAnimationFrame(() => Object.assign(focus, target()));
+  };
+
+  const toScreen = (x: number, y: number): Point => {
+    const at = project(x, y, game.world.heightAt(x, y) ?? 0);
+    const corner = renderer.corner(focus.x, focus.y);
+    const scale = renderer.zoom / window.devicePixelRatio;
+    return { x: (at.x - corner.x) * scale, y: (at.y - corner.y) * scale };
+  };
+
+  let before = performance.now();
+  const frame = (now: number) => {
+    requestAnimationFrame(frame);
+    const seconds = Math.min(0.1, Math.max(0, now - before) / 1000);
+    before = now;
+    if (lost) return;
+
+    for (const press of input.takePresses()) {
+      const scale = window.devicePixelRatio / renderer.zoom;
+      const corner = renderer.corner(focus.x, focus.y);
+      const at = [corner.x + press.x * scale, corner.y + press.y * scale] as const;
+      const end = press.dragged ? game.walkTo(...at) : game.tap(...at);
+      marker = end && { at: end, since: now };
+    }
+    game.update(seconds, screenToGround(input.steer.x, input.steer.y));
+    if (!mage.travelling) marker = null;
+
+    const ease = 1 - Math.exp(-seconds * 7);
+    const aim = target();
+    focus.x += (aim.x - focus.x) * ease;
+    focus.y += (aim.y - focus.y) * ease;
+
+    if (outdoors.laid !== world.version) {
+      outdoors.laid = world.version;
+      layThings(outdoors.scene, world, atlas);
+    }
+    const { room } = game;
+    if (indoors.room !== room || indoors.laid !== room.version) {
+      Object.assign(indoors, { room, laid: room.version });
+      layRoom(indoors.scene, room, atlas);
+    }
+    const { scene } = game.indoors ? indoors : outdoors;
+    game.draw(scene);
+    if (marker) {
+      const spot = place(
+        marker.at.x,
+        marker.at.y,
+        game.world.heightAt(marker.at.x, marker.at.y) ?? 0,
+      );
+      const step = Math.floor((now - marker.since) / 110) % MARKER_FRAMES;
+      scene.moving.add(atlas.get("marker"), spot.x, spot.y, spot.depth + 3, step);
+    }
+    const shade = game.indoors ? 0 : shadeAt(mage.x, mage.y);
+    renderer.render(scene, renderer.corner(focus.x, focus.y), Math.floor(now / 170), {
+      ...(game.indoors
+        ? {
+            light: indoorLight(game.hour, room.fires),
+            // A fire can be seen to be lit by day as well.
+            lamps: Math.max(0.45, lampsAt(game.hour)),
+            beyond: DARK,
+          }
+        : {
+            light: lightAt(game.hour).map((c, i) => c * (1 - shade * (GLOOM[i] ?? 0))) as [
+              number,
+              number,
+              number,
+            ],
+            lamps: lampsAt(game.hour),
+            beyond: SEA,
+          }),
+    });
+  };
+  requestAnimationFrame(frame);
+
+  // What the browser test drives and asserts on.
+  const settled = () => Math.hypot(focus.x - target().x, focus.y - target().y) < 2;
+  Object.assign(window, {
+    __mathemagicum: { world, mage, game, panels, atlas, toScreen, settled },
+  });
+  await dressUp(panels, atlas);
+  await game.start();
 }
 
-void start();
+start().catch((error: unknown) => {
+  console.error(error);
+  document.body.classList.add("failed");
+});

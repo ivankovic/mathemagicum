@@ -1,241 +1,229 @@
 // SPDX-FileCopyrightText: 2026 Marko Ivankovic
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-// Which generated building sprite stands in for each role the village
-// layout places. The layout thinks in roles ("the school"); the asset
-// generator ships a small set of building shapes with no idea what a game
-// uses them for, so the two need an explicit mapping rather than a shared
-// name. See ~/src/asset-generator's "Objects and buildings".
-export const BuildingSprite = {
-  Cottage: "cottage",
-  /**
-   * The city's house: two tiles of frontage and half again the height.
-   *
-   * A city built from cottages is a large village. What says *city* at a
-   * glance is not how many houses there are but that they are narrow and
-   * tall and stand shoulder to shoulder, because land in a city is worth
-   * something and a house grows upward instead of outward.
-   */
-  Townhouse: "townhouse",
-  Barn: "barn",
-  /**
-   * The great ship, moored at the harbour.
-   *
-   * A building, to this game, is a footprint it blocks with a door in it and
-   * a room behind. A ship is all three, so it is one — which is what let it
-   * be added without a single new rule about walking into things. It only
-   * looks nothing like the others, and that is the generator's business.
-   *
-   * Broadside on, because every door here is in the south wall: a ship you
-   * could only board over the bow would be a ship with its gangway pointing
-   * out to sea.
-   */
-  Ship: "ship",
-  /**
-   * The dome on the mountain: a drum of dressed stone under a lead cupola,
-   * with the shutter open on the sky and a telescope sweeping in it.
-   *
-   * Deliberately nothing like the tower it replaced as a stand-in. The tower
-   * is narrow, pointed and purple; this is wide, round and lead-grey, and
-   * the two are the only tall things in the world that a child could
-   * otherwise confuse.
-   */
-  Observatory: "observatory",
-  Tower: "tower",
-  Schoolhouse: "schoolhouse",
-  /** The mechanic's workshop in the city: wide doors and a cog on the wall. */
-  Garage: "garage",
-} as const;
+/** What people have built: where each stands, which way its door faces, and which windows light up. */
 
-export type BuildingSprite = (typeof BuildingSprite)[keyof typeof BuildingSprite];
+import type { Point } from "./iso";
 
-export const BUILDING_SPRITES: readonly BuildingSprite[] = Object.values(BuildingSprite);
-
-// Footprint in cells, mirroring each sprite's JSON sidecar. Duplicated here
-// because world generation runs before any asset is loaded — the layout has
-// to know how much room a building takes while placing it, and the sidecars
-// only arrive through Phaser's loader. buildings.test.ts reads the shipped
-// sidecars and fails if this table drifts from them, so the duplication is
-// checked rather than merely hoped for.
-export interface Footprint {
-  width: number;
-  height: number;
+interface Shape {
+  /** Tiles along its front, and from its front to its back. */
+  wide: number;
+  deep: number;
+  /** How far round, in tiles, if it is round. */
+  round?: number;
+  /** Lit windows on the front: how far along from the door, how far out, how high in units. */
+  lights: readonly (readonly [number, number, number])[];
 }
 
-export const BUILDING_FOOTPRINTS: Record<BuildingSprite, Footprint> = {
-  [BuildingSprite.Cottage]: { width: 3, height: 2 },
-  [BuildingSprite.Townhouse]: { width: 2, height: 2 },
-  [BuildingSprite.Ship]: { width: 5, height: 2 },
-  [BuildingSprite.Observatory]: { width: 3, height: 3 },
-  [BuildingSprite.Barn]: { width: 4, height: 3 },
-  [BuildingSprite.Tower]: { width: 2, height: 2 },
-  [BuildingSprite.Schoolhouse]: { width: 4, height: 3 },
-  [BuildingSprite.Garage]: { width: 3, height: 2 },
+export type BuildingName =
+  | "cottage"
+  | "tower"
+  | `house.${0 | 1 | 2 | 3}`
+  | `town.${0 | 1 | 2 | 3}`
+  | "warehouse"
+  | "shop"
+  | "clocktower"
+  | "lighthouse"
+  | "observatory";
+
+export type HomeName = Extract<BuildingName, `house.${string}` | `town.${string}`>;
+
+const TALL = [
+  [-0.56, 1, 23],
+  [0.56, 1, 51],
+  [-0.56, 1, 79],
+] as const;
+const LOW = [
+  [0.56, 1, 23],
+  [-0.56, 1, 51],
+] as const;
+
+const SHAPES: Record<BuildingName, Shape> = {
+  cottage: {
+    wide: 3,
+    deep: 3,
+    lights: [
+      [-0.69, 1.06, 23],
+      [0.69, 1.06, 23],
+    ],
+  },
+  // Tall, with a floor above.
+  "house.0": {
+    wide: 3,
+    deep: 3,
+    lights: [
+      [-0.69, 1.06, 23],
+      [0.69, 1.06, 51],
+      [0, 1.06, 51],
+    ],
+  },
+  // Long and low, under thatch.
+  "house.1": {
+    wide: 4,
+    deep: 3,
+    lights: [
+      [-1.16, 1.06, 23],
+      [0.69, 1.06, 23],
+    ],
+  },
+  // Small.
+  "house.2": { wide: 2, deep: 2, lights: [[0.56, 0.94, 23]] },
+  "house.3": {
+    wide: 3,
+    deep: 3,
+    lights: [
+      [0.62, 1, 23],
+      [-0.62, 1, 51],
+    ],
+  },
+  tower: {
+    wide: 3,
+    deep: 3,
+    round: 0.85,
+    lights: [
+      [0, 0.8, 58],
+      [-0.2, 0.72, 104],
+      [0.32, 0.66, 104],
+    ],
+  },
+  // The city's: narrow and tall. The first two are a floor taller.
+  "town.0": { wide: 2, deep: 2, lights: TALL },
+  "town.1": { wide: 2, deep: 2, lights: [...TALL].reverse().slice(1) },
+  "town.2": { wide: 2, deep: 2, lights: LOW },
+  "town.3": { wide: 2, deep: 2, lights: LOW.slice(1) },
+  warehouse: { wide: 4, deep: 3, lights: [[1.25, 1.06, 23]] },
+  shop: {
+    wide: 3,
+    deep: 3,
+    lights: [
+      [-0.69, 1.06, 23],
+      [0.69, 1.06, 23],
+    ],
+  },
+  clocktower: { wide: 3, deep: 3, round: 0.85, lights: [[0, 0.62, 52]] },
+  lighthouse: {
+    wide: 3,
+    deep: 3,
+    round: 0.95,
+    lights: [
+      [0, 0.4, 131],
+      [0.3, 0.3, 131],
+      [-0.3, 0.3, 131],
+    ],
+  },
+  observatory: {
+    wide: 3,
+    deep: 3,
+    lights: [
+      [0.7, 1.25, 23],
+      [-0.7, 1.25, 23],
+    ],
+  },
 };
 
-// The village's roles, mapped onto the shapes that read most like them.
-// Nothing about a building sprite is specific to its role — swapping these
-// changes only what the village looks like.
-export type BuildingRole =
-  | "house"
-  | "townhouse"
-  | "school"
-  | "post-office"
-  | "store"
-  | "ship"
-  | "observatory"
-  | "garage";
+export interface Building extends Point {
+  name: BuildingName;
+  /** The way the door faces: 0 to +y, 1 to +x, which are the two sides that can be seen. */
+  turn: 0 | 1;
+  /** Which of its kind it is: every home has its own number, and each warehouse. */
+  number?: number;
+}
 
-export const ROLE_SPRITES: Record<BuildingRole, BuildingSprite> = {
-  house: BuildingSprite.Cottage,
-  // A house in the city rather than a different kind of thing. It is its own
-  // role rather than the village's house drawn taller because the *layout*
-  // has to know: a townhouse takes two tiles of frontage where a cottage
-  // takes three, and a block laid out for one does not fit the other.
-  townhouse: BuildingSprite.Townhouse,
-  ship: BuildingSprite.Ship,
-  observatory: BuildingSprite.Observatory,
-  school: BuildingSprite.Schoolhouse,
-  "post-office": BuildingSprite.Tower,
-  store: BuildingSprite.Barn,
-  // Its own building and its own role, because the layout has to know: a
-  // garage takes three tiles of frontage where a townhouse takes two, and
-  // it is the one building in the city that is not a house or a shop.
-  garage: BuildingSprite.Garage,
+export const COTTAGE: Building = { name: "cottage", x: 24.5, y: 26.5, turn: 0 };
+export const TOWER: Building = { name: "tower", x: 43.5, y: 33.5, turn: 0 };
+
+/** Vera's, across the lane from the well. */
+export const SHOP: Building = { name: "shop", x: 21.5, y: 38.5, turn: 1 };
+
+export const CLOCK: Building = { name: "clocktower", x: 104.5, y: 90.5, turn: 0 };
+
+/** Houses side by side, taking turns at how they look. */
+const street = (y: number, along: readonly number[], kinds: readonly (0 | 1 | 2 | 3)[]) =>
+  along.map(
+    (x, i): Building => ({
+      name: `town.${kinds[i % kinds.length] ?? 0}`,
+      x,
+      y,
+      turn: 0,
+    }),
+  );
+
+const ALL: readonly Building[] = [
+  COTTAGE,
+  TOWER,
+  SHOP,
+  // On the way from the well to the square.
+  { name: "house.2", x: 29, y: 37, turn: 1 },
+  // Round the square, on the two sides that do not hide it.
+  { name: "house.0", x: 37.5, y: 36.5, turn: 0 },
+  { name: "house.1", x: 34.5, y: 43, turn: 1 },
+  { name: "house.3", x: 49.5, y: 37.5, turn: 0 },
+  // The lane east, and the lane to the shore.
+  { name: "house.1", x: 55, y: 39.5, turn: 0 },
+  { name: "house.3", x: 38.5, y: 49.5, turn: 1 },
+  { name: "house.2", x: 48, y: 50, turn: 0 },
+  // The port: stores along the quay, and homes behind them.
+  { name: "warehouse", x: 51, y: 100.5, turn: 0 },
+  { name: "house.2", x: 56, y: 101, turn: 0 },
+  { name: "warehouse", x: 63, y: 100.5, turn: 0 },
+  { name: "house.3", x: 68.5, y: 100.5, turn: 0 },
+  { name: "house.1", x: 51, y: 93.5, turn: 0 },
+  { name: "house.0", x: 64.5, y: 89.5, turn: 0 },
+  { name: "lighthouse", x: 43.5, y: 104.5, turn: 0 },
+  // The city: streets of houses either side of the road between the gates.
+  CLOCK,
+  ...street(83, [94, 96, 98, 110, 112, 114], [0, 1]),
+  ...street(89, [91, 93, 95, 114, 116, 118], [3, 2, 0]),
+  ...street(100, [91, 93, 95, 97, 111, 113, 115, 117], [2, 3]),
+  { name: "observatory", x: 102.5, y: 25.5, turn: 0 },
+];
+
+/** Somebody lives there. Nobody shares the look of their house, or what is in it. */
+export const isHome = (name: BuildingName): name is HomeName => /^(house|town)/.test(name);
+
+const numbered = (all: readonly Building[], ours: (name: BuildingName) => boolean) =>
+  all.map((b) => (ours(b.name) ? { ...b, number: all.filter((o) => ours(o.name)).indexOf(b) } : b));
+
+export const BUILDINGS: readonly Building[] = numbered(
+  numbered(ALL, isHome),
+  (name) => name === "warehouse",
+);
+
+export const buildingSprite = ({ name, turn, number }: Building): string => {
+  if (number !== undefined) return `${name}.${turn}.${number}`;
+  return name === "shop" ? `${name}.${turn}` : name;
 };
 
-export function footprintFor(role: BuildingRole): Footprint {
-  return BUILDING_FOOTPRINTS[ROLE_SPRITES[role]];
+export const roundOf = ({ name }: Building): number => SHAPES[name].round ?? 0;
+
+/** A spot told from a building's middle: along its front, and out from it. */
+const from = ({ x, y, turn }: Building, along: number, out: number): Point =>
+  turn ? { x: x + out, y: y - along } : { x: x + along, y: y + out };
+
+/** Where to stand to be at its door. */
+export const doorOf = (building: Building): Point =>
+  from(building, 0, SHAPES[building.name].deep / 2 + 0.5);
+
+/** Whether somebody here is right up against its door, or its wall there. */
+export function isAtDoor(building: Building, { x, y }: Point): boolean {
+  const { deep, round } = SHAPES[building.name];
+  const [dx, dy] = [x - building.x, y - building.y];
+  const [along, out] = building.turn ? [dy, dx] : [dx, dy];
+  // As near as half her own width lets her come, and a little over.
+  return Math.abs(along) < (round ? 0.4 : 0.65) && out > 0 && out < (round ?? deep / 2) + 0.36;
 }
 
-/**
- * How far to either side of the door a step still counts as going in.
- *
- * The door is one cell, and hitting one cell from a moving character is
- * fiddly: the player walks along the front of a building, has to stop on
- * exactly the right tile, and pressing up anywhere else bumps into a wall
- * that looks no different from the doorway. So the doorway is *three* cells
- * wide to walk into while staying one cell wide to look at — a target you
- * can miss by one and still hit.
- *
- * Clamped to the building's own footprint, which is the part that has to be
- * a rule rather than an offset: a door in the corner of a wall has ground
- * beside it, and a step onto ordinary grass must not put the player indoors.
- */
-export const ENTRANCE_REACH = 1;
+/** Its lit windows, each with its height in units. */
+export const lightsOf = (building: Building): (Point & { z: number })[] =>
+  SHAPES[building.name].lights.map(([along, out, z]) => ({ ...from(building, along, out), z }));
 
-/** The run of cells a step into which enters a building. */
-export interface Entrance {
-  readonly row: number;
-  readonly minCol: number;
-  readonly maxCol: number;
-}
-
-export function entranceFor(
-  door: { col: number; row: number },
-  anchorCol: number,
-  width: number,
-): Entrance {
-  return {
-    row: door.row,
-    minCol: Math.max(anchorCol, door.col - ENTRANCE_REACH),
-    maxCol: Math.min(anchorCol + width - 1, door.col + ENTRANCE_REACH),
-  };
-}
-
-/**
- * Whether stepping onto this cell, *coming this way*, goes indoors.
- *
- * The direction is the whole of what this fixes. Widening the doorway by a
- * cell each way made it forgiving to walk into, and the widening applied
- * whichever way the step came from — so a child walking sideways along the
- * front of a building, scraping the wall a cell to the side of the door, was
- * put indoors. On a building whose door sits near a corner the widened cell
- * *is* the corner, so what they walked into was the building's side.
- *
- * A doorway is approached from in front of it. `dRow` is the step being
- * taken, and only a step *into* the wall — northward, from the ground in
- * front — is an entrance. Sideways along the wall is a wall.
- */
-export function isEntrance(
-  entrance: Entrance,
-  col: number,
-  row: number,
-  step?: { dCol: number; dRow: number },
-): boolean {
-  if (row !== entrance.row || col < entrance.minCol || col > entrance.maxCol) return false;
-  // No step given means "is this cell part of the doorway at all", which is
-  // what the map and the tests ask.
-  if (!step) return true;
-  return step.dRow < 0 && step.dCol === 0;
-}
-
-/**
- * The texture a building is drawn from.
- *
- * Takes a plain string rather than a `BuildingSprite`, because a repainted
- * house is registered under a name of its own — "cottage~2" is a real sheet
- * and not one of the four the generator ships.
- */
-export function spriteSheetKey(sprite: string): string {
-  return `building-${sprite}`;
-}
-
-// How far open a building's door is drawn. The generator ships one row of
-// frames per position (see its README's "Doors"), so this is a choice the
-// game makes each frame rather than an animation it starts.
-export const DoorState = {
-  Closed: "closed",
-  Half: "half",
-  Open: "open",
-} as const;
-
-export type DoorState = (typeof DoorState)[keyof typeof DoorState];
-
-export const DOOR_STATES: readonly DoorState[] = Object.values(DoorState);
-
-/**
- * Which door position suits a player this far from the doorstep.
- *
- * Distance drives it directly instead of a timer or a state machine, so
- * walking up to a house swings the door open over the last two steps and
- * walking away closes it again, with no transition to get stuck in. It also
- * means the door is fully open exactly when the player is close enough to
- * step through it.
- */
-export function doorStateForDistance(distance: number): DoorState {
-  if (distance <= 1) return DoorState.Open;
-  if (distance <= 2) return DoorState.Half;
-  return DoorState.Closed;
-}
-
-// Matches the sidecar's own animation names: `door_{state}`.
-/**
- * The key for one row of a building's sheet, named as the sidecar names it.
- *
- * Everything below goes through this rather than assembling its own string,
- * because the registration used to strip `door_` off the sidecar's name and
- * put it back — which was the same string while doors were the only rows a
- * building had, and quietly wrong the day the ship gained `sail_furled`. It
- * registered that as `door_sail_furled`, nothing ever asked for that key,
- * and the harbour drew no ships at all.
- */
-export function buildingRowKey(sprite: string, row: string): string {
-  return `building-${sprite}-${row}`;
-}
-
-export function buildingAnimKey(sprite: string, state: DoorState): string {
-  return buildingRowKey(sprite, `door_${state}`);
-}
-
-/**
- * The animation for one sail position, on the one building that has canvas.
- *
- * Its own row on the sheet rather than a door state, because the two are
- * separate axes: the ship a child boards is moored and never sails, and the
- * ships that come and go are nobody's door. See the generator's note on why
- * the sheet does not carry every door crossed with every sail.
- */
-export function shipSailAnimKey(sprite: string, canvas: string): string {
-  return buildingRowKey(sprite, `sail_${canvas}`);
+/** The tiles it stands on. */
+export function groundOf(building: Building): Point[] {
+  const { wide, deep } = SHAPES[building.name];
+  const [cols, rows] = building.turn ? [deep, wide] : [wide, deep];
+  const [left, top] = [building.x - cols / 2, building.y - rows / 2];
+  return Array.from({ length: cols * rows }, (_, i) => ({
+    x: left + (i % cols),
+    y: top + Math.floor(i / cols),
+  }));
 }
