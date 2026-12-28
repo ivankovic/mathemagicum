@@ -9,6 +9,7 @@
  * away it is.
  */
 
+import { words } from "../lang";
 import { BLUE, GOLD, INK, type Question, box, dot, text } from "./question";
 
 interface Rung {
@@ -59,6 +60,7 @@ export function clockQuestion(now: number, hours: number, rungIndex: number): Qu
     answers: [hours],
     width: 360,
     height: 236,
+    say: ({ tries }) => (tries ? words().clock.hint : words().clock.ask),
     draw(view) {
       let out =
         face(84, 94, 70, from, rung.numerals) + face(276, 94, 70, from + hours, rung.numerals);

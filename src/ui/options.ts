@@ -9,7 +9,10 @@
 
 import { version } from "../../package.json";
 import { BUDS, type Bud } from "../game/tree";
+import { LANGUAGES, LANGUAGE_CODES, type Language, choose, language, words } from "../lang";
 import { SPELLS, type Spell } from "../spells/spellbook";
+import { PLACES } from "../world/places";
+import { FLAGS } from "./flags";
 import { CHECK, NEXT, type Panels } from "./panel";
 
 const HOME = "https://github.com/ivankovic/mathemagicum";
@@ -24,28 +27,48 @@ const BUG = icon(
 );
 
 /** What the menu may see and do of the game. */
-export interface Debuggable {
+export interface Adjustable {
+  /** A sum of the sort she is given now. */
+  sample: string;
+  chooseSums(): Promise<boolean>;
+  /** To be told that what is on the screen is no longer right. */
+  onChange(): void;
   learned: ReadonlySet<Spell>;
   learnAllSpells(): void;
+  reached: ReadonlySet<string>;
+  reachEverywhere(): void;
   known: ReadonlySet<Bud>;
   learnTree(): void;
 }
 
-type Sub = "about" | "debug";
+type Sub = "sums" | "about" | "debug" | Language;
 
 /** The menu, and its two sheets, until one of them is closed. */
-export async function openOptions(panels: Panels, game: Debuggable): Promise<void> {
+export async function openOptions(panels: Panels, game: Adjustable): Promise<void> {
   for (;;) {
-    const sub = await menu(panels);
+    const sub = await menu(panels, game.sample);
     if (!sub) return;
-    if (!(await (sub === "about" ? about(panels) : debug(panels, game)))) return;
+    if (sub === "sums") {
+      if (!(await game.chooseSums())) return;
+    } else if (sub === "about" || sub === "debug") {
+      if (!(await (sub === "about" ? about(panels) : debug(panels, game)))) return;
+    } else {
+      // And the menu again, which now speaks it.
+      choose(sub);
+      game.onChange();
+    }
   }
 }
 
-function menu(panels: Panels): Promise<Sub | null> {
-  return panels.sheet<Sub>("Options", true, (sheet, finish) => {
+function menu(panels: Panels, sample: string): Promise<Sub | null> {
+  return panels.sheet<Sub>(words().options.title, true, (sheet, finish) => {
+    const { options } = words();
+    const flags = LANGUAGE_CODES.map(
+      (code) =>
+        `<button data-id="${code}" lang="${code}" aria-pressed="${code === language()}">${FLAGS[code]}<small>${LANGUAGES[code]}</small></button>`,
+    );
     sheet.classList.add("options");
-    sheet.innerHTML = `<header><h1>Options</h1></header><button data-id="about">${INFO}<span>About</span>${NEXT}</button><button data-id="debug">${BUG}<span>Debug</span>${NEXT}</button>`;
+    sheet.innerHTML = `<header><h1>${options.title}</h1></header><button data-id="sums">${panels.img("rune.plus", 1)}<span>${options.sums}</span><b>${sample}</b></button><div class="languages" role="group" aria-label="${options.language}">${flags.join("")}</div><button data-id="about">${INFO}<span>${options.about}</span>${NEXT}</button><button data-id="debug">${BUG}<span>${options.debug}</span>${NEXT}</button>`;
     for (const button of sheet.querySelectorAll("button"))
       button.onclick = () => finish(button.dataset.id as Sub);
     return undefined;
@@ -61,7 +84,7 @@ function submenu(
 ): Promise<true | null> {
   return panels.sheet<true>(title, true, (sheet, finish) => {
     sheet.classList.add("options");
-    sheet.innerHTML = `<header><button class="back" aria-label="Back">${NEXT}</button><h1>${title}</h1></header>${html}`;
+    sheet.innerHTML = `<header><button class="back" aria-label="${words().buttons.back}">${NEXT}</button><h1>${title}</h1></header>${html}`;
     const back = sheet.querySelector<HTMLButtonElement>(".back");
     if (back) back.onclick = () => finish(true);
     fill?.(sheet);
@@ -72,15 +95,15 @@ function submenu(
 const about = (panels: Panels) =>
   submenu(
     panels,
-    "About",
-    `${panels.img("mage.1.idle", 3)}<h2>Mathemagicum</h2><p>Version ${version}</p><p>A free-to-play, source-available, on-device educational game.</p><p>© 2026 Marko Ivankovic<br>Code: PolyForm Noncommercial 1.0.0<br>Art: CC BY-NC-ND 4.0</p><p><a href="${HOME}" target="_blank" rel="noopener noreferrer">${HOME.replace("https://", "")}</a></p>`,
+    words().options.about,
+    `${panels.img("mage.1.idle", 3)}<h2>Mathemagicum</h2><p>${words().options.version} ${version}</p><p>${words().options.what}</p><p>© 2026 Marko Ivankovic<br>${words().options.code}: PolyForm Noncommercial 1.0.0<br>${words().options.art}: CC BY-NC-ND 4.0</p><p><a href="${HOME}" target="_blank" rel="noopener noreferrer">${HOME.replace("https://", "")}</a></p>`,
   );
 
-const debug = (panels: Panels, game: Debuggable) =>
+const debug = (panels: Panels, game: Adjustable) =>
   submenu(
     panels,
-    "Debug",
-    `<button data-id="spells">${panels.img("rune.plus", 1)}<span>Enable all spells</span><i></i></button><button data-id="tree">${panels.img("icon.bloom", 1)}<span>Enable the whole tree</span><i></i></button>`,
+    words().options.debug,
+    `<button data-id="spells">${panels.img("rune.plus", 1)}<span>${words().options.allSpells}</span><i></i></button><button data-id="places">${panels.img("rune.portal", 1)}<span>${words().options.allPlaces}</span><i></i></button><button data-id="tree">${panels.img("icon.bloom", 1)}<span>${words().options.allTree}</span><i></i></button>`,
     (sheet) => {
       const row = (id: string, isOn: () => boolean, enable: () => void) => {
         const button = sheet.querySelector<HTMLButtonElement>(`[data-id="${id}"]`);
@@ -100,6 +123,11 @@ const debug = (panels: Panels, game: Debuggable) =>
         "spells",
         () => SPELLS.every((spell) => game.learned.has(spell)),
         () => game.learnAllSpells(),
+      );
+      row(
+        "places",
+        () => PLACES.every(({ id }) => game.reached.has(id)),
+        () => game.reachEverywhere(),
       );
       row(
         "tree",

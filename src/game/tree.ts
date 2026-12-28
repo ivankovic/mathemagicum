@@ -41,7 +41,7 @@ export const TREE: Record<Bud, Branch> = {
   prism: { after: ["mirror"], costs: { cabbage: 6 }, x: 318, y: 214 },
   flip: { after: ["if", "wait"], costs: { carrot: 8, pumpkin: 4 }, x: 88, y: 122 },
   crystal: { after: ["moonbud", "prism"], costs: { cabbage: 8, pumpkin: 4 }, x: 272, y: 122 },
-  skylily: { after: ["flip", "crystal"], costs: { carrot: 12, cabbage: 12 }, x: 180, y: 40 },
+  skylily: { after: ["flip", "crystal"], costs: { carrot: 12, cabbage: 12 }, x: 180, y: 50 },
 };
 export const BUDS = Object.keys(TREE) as Bud[];
 

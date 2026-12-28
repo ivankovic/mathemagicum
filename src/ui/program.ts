@@ -8,9 +8,10 @@
  * another way, or moved, or taken out. There is nothing to press at the end of it.
  */
 
+import { aboutOf, words } from "../lang";
 import { faceOf } from "../spells/trace";
 import { CARDS, type Card, type CardName, LONGEST } from "../world/spirits";
-import type { Panels } from "./panel";
+import { type Panels, said } from "./panel";
 
 /** Which are for doing something, and which for deciding whether and when. */
 const DECIDES: readonly CardName[] = ["repeat", "if", "wait"];
@@ -30,17 +31,34 @@ const nameOf = (card: Card) =>
       ? `${card.do} ${card.times}`
       : card.do;
 
+/** The same for a screen reader. */
+function labelOf(card: Card): string {
+  const { about, crops, spirit } = words();
+  const { name } = about[card.do];
+  if ("times" in card) return `${name} ${card.times}`;
+  if (!("what" in card)) return name;
+  const what = card.what === "light" ? spirit.light : card.what && crops[card.what];
+  return `${name}: ${what || spirit.anything}`;
+}
+
+const wordsFor = (card: Card): string =>
+  card.do === "if" && card.what === "light"
+    ? `${words().about.if.name}: ${words().ifLight}`
+    : aboutOf(card.do);
+
 export function editProgram(
   panels: Panels,
   spirit: { header: string; program: readonly Card[]; drops: number; bowl: string; guest: boolean },
   known: readonly CardName[],
   change: (program: Card[]) => void,
 ): Promise<Asked | null> {
-  return panels.sheet<Asked>("Spirit", true, (sheet, finish) => {
+  return panels.sheet<Asked>(words().sheets.spirit, true, (sheet, finish) => {
     let program = [...spirit.program];
     let chosen: number | null = null;
+    /** The card touched last, which is the one that is explained. */
+    let touched: Card | null = null;
     sheet.classList.add("program");
-    sheet.innerHTML = `<header>${spirit.header}<button data-ask="light" aria-label="Give it light">${panels.img("card.grow", 1.5)}<b>${spirit.drops}</b>${panels.img("rune.plus", 1)}</button>${spirit.bowl ? `<button data-ask="bowl" aria-label="Empty its bowl">${spirit.bowl}</button>` : ""}</header><div class="row"></div><div class="ways"></div><div class="tray"></div>${spirit.guest ? "" : `<button data-ask="take" class="take" aria-label="Take it away">${panels.img("rune.minus", 1.5)}</button>`}`;
+    sheet.innerHTML = `<header>${spirit.header}<button data-ask="light" aria-label="${words().spirit.giveLight}">${panels.img("card.grow", 1.5)}<b>${spirit.drops}</b>${panels.img("rune.plus", 1)}<small>${words().spirit.giveLight}</small></button>${spirit.bowl ? `<button data-ask="bowl" aria-label="${words().spirit.emptyBowl}">${spirit.bowl}<small>${words().spirit.emptyBowl}</small></button>` : ""}</header>${said("")}<div class="row"></div><div class="ways"></div><div class="tray"></div>${spirit.guest ? "" : `<button data-ask="take" class="take" aria-label="${words().buttons.takeAway}">${panels.img("rune.minus", 1.5)}<small>${words().buttons.takeAway}</small></button>`}`;
     for (const button of sheet.querySelectorAll<HTMLElement>("[data-ask]"))
       button.onclick = () => finish(button.dataset.ask as Asked);
     const part = (selector: string) => sheet.querySelector(selector) as HTMLElement;
@@ -48,8 +66,11 @@ export function editProgram(
       const button = document.createElement("button");
       button.className = `card${DECIDES.includes(card.do) ? " decides" : ""}`;
       button.innerHTML = cardHtml(panels, card);
-      button.setAttribute("aria-label", nameOf(card));
-      button.onclick = press;
+      button.setAttribute("aria-label", labelOf(card));
+      button.onclick = () => {
+        touched = card;
+        press();
+      };
       return button;
     };
     const set = (next: Card[], at: number | null) => {
@@ -57,17 +78,23 @@ export function editProgram(
       change([...program]);
       draw();
     };
-    const tool = (label: string, html: string, press: () => void, can = true) => {
+    const tool = (
+      label: "earlier" | "later" | "out",
+      html: string,
+      press: () => void,
+      can = true,
+    ) => {
       const button = document.createElement("button");
       button.className = "tool";
       button.innerHTML = html;
       button.disabled = !can;
       button.dataset.tool = label;
-      button.setAttribute("aria-label", label);
+      button.setAttribute("aria-label", words().spirit[label]);
       button.onclick = press;
       return button;
     };
     const draw = () => {
+      part(".say").textContent = touched ? wordsFor(touched) : words().spirit.addCards;
       const row = part(".row");
       row.replaceChildren();
       for (let i = 0; i < LONGEST; i++) {

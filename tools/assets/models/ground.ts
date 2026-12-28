@@ -6,6 +6,7 @@
 import { DETAIL } from "../../../src/world/iso";
 import { PATCH, layersOf } from "../../../src/world/terrain";
 import type { Ground } from "../../../src/world/world";
+import { WITHIN, inked } from "../ink";
 import { hash, length, noise } from "../noise";
 import { type Color, MID, Model, UNLIT, VOXEL } from "../voxel";
 
@@ -210,6 +211,20 @@ export function foam(mask: number, px: number, py: number, frame: number): Model
   });
 }
 
+/**
+ * Whether the ground ends just behind a spot, as it is looked at. The face that falls away there
+ * cannot be seen, so only a line along the brink says that what is behind it is lower.
+ */
+const isBrink = (depth: (x: number, y: number) => number, x: number, y: number): boolean =>
+  depth(x - 1, y - 1) < 0 || depth(x - 1, y) < 0 || depth(x, y - 1) < 0;
+
+/** A colour with the line drawn over it. */
+const lined = (color: Color): Color =>
+  [16, 8, 0].reduce(
+    (all, shift, i) => all | (Math.round(inked((color >> shift) & 255, i, WITHIN)) << shift),
+    0,
+  );
+
 /** One level of cliff: weathered rock in uneven beds, with turf hanging over the top. */
 export function cliff(mask: number, kinds: string, px: number, py: number): Model {
   const [depth, ground] = [inside(mask, px, py), surface(kinds, px, py)];
@@ -222,7 +237,7 @@ export function cliff(mask: number, kinds: string, px: number, py: number): Mode
       if (d < 0) continue;
       const [wx, wy] = [x + px * TILE, y + py * TILE];
       const { color, top } = ground(x, y);
-      m.set(x, y, STEP, color | UNLIT);
+      m.set(x, y, STEP, (isBrink(depth, x, y) ? lined(color) : color) | UNLIT);
       const hang = 2 + noise(wx, wy, 0, 4, 106, SPAN / 4) * 4;
       for (let z = 0; z < STEP; z += VOXEL) {
         if (STEP - z <= hang) {

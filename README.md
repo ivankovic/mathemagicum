@@ -29,15 +29,17 @@ Each spell does in the world what its mathematics does on paper:
 |---|---|---|---|
 | plus | addition, on a number line | grows a crop one stage | known from the start |
 | minus | subtraction, on the same line walked back | takes away a crop, tree, bush or stone | known from the start |
-| dividers | measuring, on a map with rulers | travels to a place already walked to | Anton, up at the tower |
+| dividers | measuring, on a map with rulers | travels to a place already walked to | Anton, up at the tower; he would like her to try it on the hilltop |
 | six dots | multiplication, as rows and columns | does any of the above, or planting, to a whole rectangle | the great tree, in the grove, once its brambles are cleared |
-| shares | division, as dealing into baskets | picks a whole ripe patch | Tomo, on a pier at the port, for three carrots |
-| hourglass | telling the time | turns the day on by some hours | Emil, under the city's clock, for two pumpkins |
+| shares | division, as dealing into baskets | picks a whole ripe patch | Tomo, on a pier at the port, who has a bed of ripe carrots on the quay |
+| hourglass | telling the time | turns the day on by some hours | Emil, under the city's clock, who would like to see the city by night |
 
 Bruno says hello, Mira shows how to garden, and Lena explains the first two
-spells. Tapping somebody again repeats their lesson.
+spells. Tapping somebody again repeats their lesson. Whoever has a spell gives it at the
+first tap, and then something to do with it there and then; only the great tree
+wants work done first.
 
-**Nothing is saved yet**: a reload starts the island over. There is no sound.
+**Nothing is saved yet** but the language: a reload starts the island over. There is no sound.
 
 ## How it plays
 
@@ -73,7 +75,12 @@ spells. Tapping somebody again repeats their lesson.
 - Tap any building to go in at its door, and stand on the mat to come out. No two
   are alike: homes are furnished by `src/world/furnish.ts`, and the rest are listed in
   `src/world/interiors.ts`. The furniture in other people's
-  houses can be used, but not moved, and the telescope shows the whole island.
+  houses can be used, but not moved, and Nora, outside the observatory, shows the whole island.
+- A slight wind goes over the island. What gives way to it, and how far, is in
+  `src/world/wind.ts`; it is done as things are drawn, so there is no art for it.
+- Look through the telescope inside it at night: the real sky (`src/world/stars.ts`), to drag
+  about. By day there is nothing to see, and it shows the hourglass that would bring the night. Touch a star that belongs to something and it is
+  joined up. It asks nothing and gives nothing; it is only for looking.
 - Before the game begins a child chooses who to be (`src/dresser/`): face, hair, hat and
   clothes. The mage is then drawn there and then, in a worker, by the code that draws the
   atlas (`tools/assets/models/people.ts`). It is not kept when the page is reloaded.
@@ -95,16 +102,26 @@ spells. Tapping somebody again repeats their lesson.
   (`src/shop/money.ts`), so the harder sums get bigger numbers, not dearer chairs.
 - Tap a piece of furniture to use it, turn it or put it in the basket. Tap it in
   the basket, then a square of floor, to put it down.
+- The portal opens beside her, and what is seen through it is the place itself, drawn a second
+  time from there (`src/world/portal.ts`, `Opening` in `src/engine/renderer.ts`). She steps in and
+  it widens to fill the screen; where less movement is asked for, the screen fades instead.
 - There is no failing. A wrong answer empties the box and draws a little more
   help, never the answer; closing the parchment costs nothing.
-- Meeting somebody, or doing them a favour, can gate a spell. Being good at
+- Meeting somebody gates a spell, and at the great tree a favour. Being good at
   arithmetic never does.
 - The sample sum picked at the start sets how hard things are. Inside that
   choice the game climbs after four clean casts and eases after two stumbles,
-  and does not say so. The button in the corner changes it.
-- Nothing is said in words, only numbers, pictures and names. The exception is the options
-  menu, behind the gear in the upper right (`src/ui/options.ts`): it says what the game is,
-  and its Debug sheet enables all the spells or the whole tree at once, until the page is reloaded.
+  and does not say so. It can be changed in the options.
+- It speaks English, German (as written in Switzerland) and Croatian, and starts in whichever of
+  them the tablet is set to. `src/lang/en.ts` has every word; the others are held to its shape, so
+  a sentence missing from one of them does not compile.
+- Whatever is explained is shown in pictures and said in a short sentence as well
+  (`src/lang/`, and `say` in each spell's question). The pictures
+  must be enough without it, for whoever cannot read yet. Only the options menu is mostly words,
+  behind the gear in the upper right (`src/ui/options.ts`): it has how hard the sums are, the
+  language, what the game is,
+  and a Debug sheet that enables all the spells, all the portal's destinations or the whole tree
+  at once, until the page is reloaded.
 
 These come from v1's design and playtest notes (`git show v1:docs/GAME_DESIGN.md`).
 

@@ -10,9 +10,12 @@ import { PIECES, type PieceName } from "../world/room";
 /** Whatever can be carried. Its picture is the sprite `icon.<item>`. */
 export type Item = Crop | PieceName | CharmName;
 
-export const GROUPS: readonly { name: string; items: readonly Item[] }[] = [
-  { name: "Crops", items: CROPS },
-  { name: "Household Items", items: PIECES },
+export const GROUPS: readonly {
+  name: "crops" | "household" | "machines";
+  items: readonly Item[];
+}[] = [
+  { name: "crops", items: CROPS },
+  { name: "household", items: PIECES },
   // What works by light. These are never used up: once she knows how to grow one, there is another.
-  { name: "Machines", items: CHARMS },
+  { name: "machines", items: CHARMS },
 ];

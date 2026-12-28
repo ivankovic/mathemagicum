@@ -9,6 +9,7 @@
  * down to no dots at all.
  */
 
+import { words } from "../lang";
 import { BLUE, FAINT, GOLD, type Question, box, dot, text } from "./question";
 
 /** The longest side that can be marked out. */
@@ -29,11 +30,13 @@ export function arrayQuestion(rows: number, cols: number, rungIndex: number): Qu
     answers: [rows * cols],
     width: 360,
     height: 100 + rows * cell,
+    say: ({ tries }) =>
+      tries && rows > 1 ? words().array.hint(cols) : words().array.ask(rows, cols),
     draw(view) {
       // Never the last row: its running total is the answer.
       const counted = view.solved ? rows : Math.min(rows - 1, rung.counted + view.tries);
       const [left, top] = [165 - (cols * cell) / 2, 44];
-      let out = text(180, 20, `${rows} × ${cols}`, 28);
+      let out = text(180, 20, `${rows} ${words().signs.times} ${cols}`, 28);
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
           const [x, y] = [left + c * cell, top + r * cell];

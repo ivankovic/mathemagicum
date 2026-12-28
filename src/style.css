@@ -114,8 +114,7 @@ nav button.unknown img {
 }
 
 .basket,
-.gear,
-.sums {
+.gear {
   position: fixed;
   top: max(10px, env(safe-area-inset-top));
 }
@@ -126,7 +125,7 @@ nav button.unknown img {
   align-items: center;
   gap: 10px;
   box-sizing: border-box;
-  max-width: calc(100vw - 132px);
+  max-width: calc(100vw - 84px);
   padding: 5px 12px 5px 8px;
   border-radius: 12px;
   border: 3px solid var(--edge);
@@ -206,14 +205,6 @@ nav button.unknown img {
   height: 50px;
 }
 
-.sums {
-  right: 10px;
-  margin-top: 58px;
-  min-height: 44px;
-  padding: 0 12px;
-  font-weight: 700;
-}
-
 /* ---- parchment */
 
 .veil {
@@ -255,6 +246,50 @@ h2 {
   font-size: 26px;
 }
 
+/* What a sheet says in words. */
+.say {
+  margin: 0;
+  /* Two lines always, so that nothing moves when it says something longer. */
+  min-height: 2.6em;
+  display: grid;
+  place-content: center;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.asking header {
+  width: 100%;
+  box-sizing: border-box;
+  padding-right: 48px;
+}
+
+.asking .say {
+  flex: 1;
+}
+
+.note {
+  position: fixed;
+  z-index: 2;
+  left: 50%;
+  bottom: max(90px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  margin: 0;
+  padding: 10px 16px;
+  border: 3px solid var(--edge);
+  border-radius: 12px;
+  background: var(--paper);
+  font-size: 17px;
+  font-weight: 600;
+  text-align: center;
+  pointer-events: none;
+}
+
 .close {
   position: absolute;
   top: 10px;
@@ -277,7 +312,7 @@ h2 {
 }
 
 .asking .picture {
-  --room: calc(100dvh - 350px);
+  --room: calc(100dvh - 370px);
 }
 
 .box rect {
@@ -362,14 +397,23 @@ h2 {
 
 .choices button {
   min-width: 84px;
-  height: 84px;
-  padding: 0 16px;
+  min-height: 84px;
+  padding: 6px 16px;
+  align-content: center;
+  gap: 4px;
   font-size: 25px;
   font-weight: 700;
   background: #fffaf0;
 }
 
+small {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
 .choices button:has(img[src]) {
+  color: #fff;
   background: #54408c;
 }
 
@@ -390,15 +434,36 @@ h2 {
   flex-shrink: 0;
 }
 
+.sheet.tree .say {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  order: -1;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 56px 4px 4px;
+  background: var(--paper);
+}
+
+.called {
+  font-size: 13px;
+  fill: var(--ink);
+  stroke: var(--paper);
+  stroke-width: 4;
+  paint-order: stroke;
+}
+
 .sheet.tree .close {
   position: sticky;
   top: 0;
   right: auto;
-  order: -1;
+  order: -2;
   flex-shrink: 0;
   align-self: flex-end;
-  margin-bottom: -56px;
-  z-index: 1;
+  margin-bottom: -54px;
+  z-index: 2;
 }
 
 .branch {
@@ -614,7 +679,10 @@ h2 {
 }
 
 .program .take {
-  width: 52px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
   height: 44px;
 }
 
@@ -631,6 +699,36 @@ h2 {
   .program .again {
     display: none;
   }
+}
+
+/* ---- an eye to the telescope */
+
+.sheet.telescope {
+  width: min(680px, 100vw - 16px, 100dvh - 16px);
+  aspect-ratio: 1;
+  padding: 0;
+  overflow: visible;
+  background: #1b1c4b;
+  border: 12px solid #c98f3c;
+  border-radius: 50%;
+  box-shadow: 0 0 0 5px var(--edge), inset 0 0 0 5px var(--edge), 0 12px 0 4px rgb(30 20 50 / 0.35);
+}
+
+.telescope canvas {
+  /* Not in the flow, or its own size would stretch what it is sized by. */
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  box-shadow: 0 0 0 4px var(--edge), inset 0 0 40px #000;
+  cursor: grab;
+  touch-action: none;
+}
+
+.telescope .close {
+  top: 2%;
+  right: 2%;
 }
 
 /* ---- the options */
@@ -670,6 +768,33 @@ h2 {
   background: #dff0c8;
 }
 
+.options > button[data-id="sums"] {
+  grid-template-columns: 36px 1fr auto;
+}
+
+.languages {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  width: 100%;
+}
+
+.languages button {
+  gap: 6px;
+  padding: 10px 4px 8px;
+  background: #fffaf0;
+}
+
+.languages svg {
+  width: auto;
+  height: 46px;
+  stroke: none;
+}
+
+.languages [aria-pressed="true"] {
+  box-shadow: 0 0 0 4px var(--gold);
+}
+
 .options p {
   margin: 0;
   text-align: center;
@@ -701,7 +826,8 @@ h2 {
 
 .dresser .tabs button {
   width: 64px;
-  height: 52px;
+  height: 62px;
+  align-content: center;
 }
 
 .dresser button {
@@ -734,7 +860,7 @@ h2 {
 }
 
 .rack {
-  height: min(330px, 100dvh - 190px);
+  height: min(330px, 100dvh - 200px);
   overflow-y: auto;
   padding: 4px;
 }
@@ -840,7 +966,7 @@ h2 {
   gap: 4px;
 }
 
-.pay p {
+.pay .sum {
   min-height: 28px;
   margin: 0;
   font-size: 24px;
@@ -882,11 +1008,11 @@ h2 {
   }
 }
 
-/* A narrow phone: the basket has to fit beside the sums, and six spells in a row. */
+/* A narrow phone: the basket has to fit beside the gear, and six spells in a row. */
 @media (max-width: 430px) {
   .basket {
     zoom: 0.8;
-    max-width: calc((100vw - 126px) / 0.8);
+    max-width: calc((100vw - 78px) / 0.8);
     grid-template-columns: auto;
   }
   .basket > .held {
@@ -922,16 +1048,31 @@ h2 {
     padding-right: 64px;
   }
   .asking header {
+    grid-column: 1 / -1;
+    min-height: 0;
+  }
+  .asking header img {
     display: none;
   }
+  .asking .say {
+    min-height: 0;
+    font-size: 15px;
+  }
   .asking .picture {
-    --room: calc(100dvh - 46px);
+    --room: calc(100dvh - 84px);
   }
   .pad {
     grid-template-columns: repeat(3, 62px);
   }
-  .page {
+  .page,
+  .say {
     min-height: 0;
+  }
+  .say {
+    font-size: 15px;
+  }
+  .counter {
+    min-height: 84px;
   }
   .page .picture,
   .sheet > .picture {
@@ -948,7 +1089,7 @@ h2 {
   background: #cdbcff;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.55s;
+  transition: opacity 0.41s;
 }
 
 #ui.travelling::after {

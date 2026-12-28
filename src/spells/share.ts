@@ -9,6 +9,7 @@
  * plain: it is the ones that will not go round.
  */
 
+import { words } from "../lang";
 import { BLUE, FAINT, GOLD, INK, type Question, box, dot, text } from "./question";
 import { type Rng, between } from "./spellbook";
 
@@ -53,11 +54,16 @@ export function shareQuestion({ total, parts, rung: rungIndex }: ShareProblem): 
     answers: rung.remainders ? [each, over] : [each],
     width: 360,
     height: 262,
+    say({ solved, tries }) {
+      const { share } = words();
+      if (solved) return share.over;
+      return tries ? share.hint : share.ask(total, parts);
+    },
     draw(view) {
       const drawn = rung.drawn || view.tries > 1 || view.solved > 0;
       // Dealt all the way only once the share is known.
       const rounds = view.solved ? each : Math.min(each - 1, rung.dealt + (drawn ? view.tries : 0));
-      let out = text(180, 20, `${total} ÷ ${parts}`, 28);
+      let out = text(180, 20, `${total} ${words().signs.share} ${parts}`, 28);
       const left = total - rounds * parts;
       if (drawn)
         for (let i = 0; i < left; i++) {

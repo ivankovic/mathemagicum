@@ -5,6 +5,7 @@
 
 import type { Atlas } from "../engine/atlas";
 import type { Scene } from "../engine/renderer";
+import { aboutOf, words } from "../lang";
 import { addPerson, place } from "../scene";
 import type { Ladder } from "../spells/ladder";
 import type { Crop } from "../spells/spellbook";
@@ -34,6 +35,8 @@ export interface Garden {
   readonly basket: ReadonlyMap<string, number>;
   readonly ladder: Ladder;
   readonly mage: Point;
+  /** Both sides of the portal, while there is one. */
+  readonly gateway: readonly Point[];
   readonly rng: () => number;
   carry(crop: Crop, by: number): void;
   /** Ask an addition. */
@@ -109,6 +112,7 @@ export class Glade {
             y: TREE[id].y,
             after: TREE[id].after,
             icon: iconOf(id),
+            ...{ name: words().about[id].name, about: aboutOf(id) },
             badge: id === "flip" ? "hand" : undefined,
           },
           state: this.known.has(id) ? "known" : isOpen(id, this.known) ? "open" : "shut",
@@ -228,10 +232,16 @@ export class Glade {
     const icon = (name: string) => panels.img(name, 3);
     const choices = [];
     if (charm.name === "touch")
-      choices.push({ id: "touch", label: "touch", html: icon("hand"), lit: charm.on });
-    if (WAYS[charm.name] > 1) choices.push({ id: "turn", label: "turn", html: icon("turn") });
-    choices.push({ id: "take", label: "take away", html: icon("rune.minus") });
-    const what = await panels.choose(charm.name, panels.img(iconOf(charm.name)), choices);
+      choices.push({
+        id: "touch",
+        label: charm.on ? words().buttons.off : words().buttons.on,
+        html: icon("hand"),
+        lit: charm.on,
+      });
+    if (WAYS[charm.name] > 1)
+      choices.push({ id: "turn", label: words().buttons.turn, html: icon("turn") });
+    choices.push({ id: "take", label: words().buttons.takeAway, html: icon("rune.minus") });
+    const what = await panels.choose(aboutOf(charm.name), panels.img(iconOf(charm.name)), choices);
     if (what === "touch") charm.on = !charm.on;
     else if (what === "turn") this.charms.turn(charm);
     else if (what === "take") this.charms.remove(charm);
@@ -303,7 +313,8 @@ export class Glade {
   }
 
   private isNear({ x, y }: Point): boolean {
-    return Math.hypot(x - this.garden.mage.x, y - this.garden.mage.y) < SEEN;
+    const { mage, gateway } = this.garden;
+    return [mage, ...gateway].some((at) => Math.hypot(x - at.x, y - at.y) < SEEN);
   }
 
   private levelOf({ x, y }: Point): number {

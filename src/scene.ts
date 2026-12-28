@@ -18,6 +18,7 @@ import {
   shoreSprite,
 } from "./world/terrain";
 import type { Walker } from "./world/walker";
+import { giveOf, lagAt } from "./world/wind";
 import type { World } from "./world/world";
 
 /**
@@ -99,8 +100,11 @@ export function layThings(scene: Scene, world: World, atlas: Atlas): void {
     const at = project(x, y, level);
     const depth = Math.round((x + y) * UNITS);
     const batch = sprite === "glowcaps" ? scene.shining : scene.things;
-    batch.add(atlas.get(sprite), at.x, at.y, depth);
-    if (shadow) scene.thingShadows.add(atlas.get(`${sprite}.shadow`), at.x, at.y, depth);
+    const sway = { give: giveOf(sprite), lag: lagAt(at.x, at.y) };
+    batch.add(atlas.get(sprite), at.x, at.y, depth, undefined, sway);
+    if (!shadow) return;
+    const cast = atlas.get(`${sprite}.shadow`);
+    scene.thingShadows.add(cast, at.x, at.y, depth, undefined, { ...sway, flat: true });
   };
   for (const prop of world.props) {
     stand(prop.sprite, prop.x, prop.y, prop.level, !/^(flowers|tuft|ship)/.test(prop.sprite));

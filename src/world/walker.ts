@@ -42,6 +42,11 @@ export class Walker {
     return this.route.at(-1) ?? null;
   }
 
+  /** Set off straight for somewhere close by, to exactly there. */
+  stepTo(goal: Point): void {
+    this.route = [{ x: goal.x, y: goal.y }];
+  }
+
   stop(): void {
     this.route = [];
   }

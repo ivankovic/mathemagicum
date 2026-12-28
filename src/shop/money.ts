@@ -9,6 +9,7 @@
  * They are whole coins of no country: nobody should think real money is asked for.
  */
 
+import { words } from "../lang";
 import { BLUE, type Question, box, text } from "../spells/question";
 import type { PieceName } from "../world/room";
 
@@ -73,6 +74,7 @@ export function coinQuestion(total: number, rung: number): Question {
     answers: [total],
     width: 360,
     height: rows * 80 + 56,
+    say: ({ tries }) => (tries && coins.length > 1 ? words().coins.hint : words().coins.ask),
     draw(view) {
       let sum = 0;
       let out = "";

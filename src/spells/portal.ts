@@ -10,6 +10,7 @@
  * crow's way instead of the walker's.
  */
 
+import { words } from "../lang";
 import { BLUE, FAINT, GOLD, INK, type Question, box, dot, text } from "./question";
 
 export interface Mark {
@@ -63,6 +64,17 @@ export function portalQuestion(from: Mark, to: Mark, rungIndex: number, picture:
     answers,
     width: 360,
     height: 414,
+    say({ solved, tries }) {
+      const { portal } = words();
+      if (rung === "crow")
+        return [portal.squareGold, portal.squareBlue, portal.root][solved] ?? portal.root;
+      if (rung === "legs") {
+        if (solved > 1) return portal.add;
+        if (tries) return solved ? portal.dotsBlue : portal.dotsGold;
+        return solved ? portal.blue : portal.gold;
+      }
+      return tries || rung === "stones" ? portal.dots : portal.both;
+    },
     draw(view) {
       let out = mapSheet(picture);
       // Rulers down the two lower edges, counted from the traveller or from the map's corner.
@@ -95,7 +107,7 @@ export function portalQuestion(from: Mark, to: Mark, rungIndex: number, picture:
         const square = rung === "crow";
         const tag = (x: number, side: number, color: string) =>
           square
-            ? text(x, y - 27, `${side} × ${side}`, 14, color)
+            ? text(x, y - 27, `${side} ${words().signs.times} ${side}`, 14, color)
             : `<path d="M${x - 16} ${y - 26}h32" stroke="${color}" stroke-width="4" stroke-linecap="round"/>`;
         out += tag(66, dx, GOLD) + box(question, view, 0, 66, y) + plus(116);
         out += tag(166, dy, BLUE) + box(question, view, 1, 166, y);
@@ -103,7 +115,7 @@ export function portalQuestion(from: Mark, to: Mark, rungIndex: number, picture:
           // The side of the square that both of them together would make.
           const sum = view.solved > 1 ? dx * dx + dy * dy : "?";
           out += text(236, y, `= ${sum}`, 19) + box(question, view, 2, 312, y);
-          out += text(312, y - 27, `? × ? ≈ ${sum}`, 14);
+          out += text(312, y - 27, `? ${words().signs.times} ? ≈ ${sum}`, 14);
         } else out += text(216, y, "=", 22) + box(question, view, 2, 266, y);
         return out;
       }

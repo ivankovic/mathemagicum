@@ -163,13 +163,14 @@ export class World {
   canPlant(col: number, row: number): boolean {
     if (this.tile(col, row).kind !== "land" || !this.isOpen(col, row)) return false;
     if (this.plantAt(col, row) || this.taken.has(col + row * this.size)) return false;
+    const dug = this.soil.has(col + row * this.size);
     for (const [dx, dy] of [
       [0, 0],
       [1, 0],
       [0, 1],
       [1, 1],
     ] as const)
-      if (this.corner(col + dx, row + dy) !== "grass") return false;
+      if (!dug && this.corner(col + dx, row + dy) !== "grass") return false;
     this.index();
     return !this.standing.has(col + row * this.size);
   }

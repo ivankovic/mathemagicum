@@ -12,6 +12,7 @@
 
 import type { Bud } from "../game/tree";
 import { isThing } from "../game/tree";
+import { aboutOf, words } from "../lang";
 import { type Charm, type CharmName, Charms, type Ray, WAYS, glows } from "../world/charms";
 import { FRONT } from "../world/room";
 import type { Card } from "../world/spirits";
@@ -25,7 +26,7 @@ export type Picture = (name: string, x: number, y: number, size: number) => stri
 const pick = <T>(from: readonly T[], rng: Rng): T => from[between(rng, 0, from.length - 1)] as T;
 
 export function traceQuestion(bud: Bud, rung: number, rng: Rng, picture: Picture): Question {
-  if (bud === "wait" || bud === "flip") return lightQuestion("touch", rung, rng, picture);
+  if (bud === "wait" || bud === "flip") return lightQuestion("touch", rung, rng, picture, bud);
   return isThing(bud) && bud !== "spirit"
     ? lightQuestion(bud, rung, rng, picture)
     : cardQuestion(bud as Told, rung, rng, picture);
@@ -158,6 +159,8 @@ function lightQuestion(
   rung: number,
   rng: Rng,
   picture: Picture,
+  /** What it is asked for, if that is a card and not the thing itself. */
+  about: Bud = asked,
 ): Question {
   const board = boardFor(asked, rung, rng);
   const { cols, rows, charms, rays } = board;
@@ -167,6 +170,8 @@ function lightQuestion(
     answers: [board.lit],
     width: 360,
     height: rows * CELL + 66,
+    say: ({ tries }) =>
+      tries ? words().trace.lightHint : `${aboutOf(about)} ${words().trace.light}`,
     draw(view) {
       let out = "";
       for (let y = 0; y < rows; y++)
@@ -303,6 +308,13 @@ export function faceOf(card: Card): { main: string; small?: string; number?: num
   return { main: `card.${card.do}` };
 }
 
+/** What each box counts, by the picture beside it. */
+const ASKS: Record<string, "home" | "grow" | "sow"> = {
+  "icon.spirit": "home",
+  "card.grow": "grow",
+  "card.sow": "sow",
+};
+
 const ACROSS = 6;
 
 function cardQuestion(told: Told, rung: number, rng: Rng, picture: Picture): Question {
@@ -315,6 +327,12 @@ function cardQuestion(told: Told, rung: number, rng: Rng, picture: Picture): Que
     answers: boxes.map((_, i) => steps.reduce((n, s) => n + (s.box === i ? s.worth : 0), 0)),
     width: 360,
     height: below + 52,
+    say({ solved, tries }) {
+      const { trace } = words();
+      if (tries) return trace.cardsHint;
+      const asks = told === "sow" ? trace.seeds : trace[ASKS[boxes[solved] ?? ""] ?? "sow"];
+      return solved ? asks : `${aboutOf(told)} ${asks}`;
+    },
     draw(view) {
       let out = "";
       const left = 180 - program.length * 27 - 14;

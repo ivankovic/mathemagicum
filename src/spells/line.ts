@@ -9,6 +9,7 @@
  * right, because smaller numbers live on the left.
  */
 
+import { words } from "../lang";
 import { BLUE, FAINT, GOLD, INK, type Question, box, dot, text } from "./question";
 import { type Rng, between } from "./spellbook";
 
@@ -74,6 +75,13 @@ export function lineQuestion(problem: LineProblem): Question {
     answers: stops.slice(1 + given),
     width: 360,
     height: counters ? 270 : 245,
+    say({ solved, tries }) {
+      const at = given + solved;
+      const { line } = words();
+      if (tries && counters) return back ? line.countLeft : line.countAll;
+      if (tries) return line.hops;
+      return line.ask(stops[at] ?? 0, Math.abs(jumps[at] ?? 0), back);
+    },
     draw(view) {
       const base = 168;
       const x = (i: number) => {

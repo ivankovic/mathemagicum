@@ -23,6 +23,8 @@ export interface Question {
   /** The size of the picture. */
   width: number;
   height: number;
+  /** The same in words: what to do next, or once it has gone wrong, how. Never the answer. */
+  say(view: View): string;
   /** The picture, as the inside of an SVG. */
   draw(view: View): string;
 }

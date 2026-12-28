@@ -5,7 +5,7 @@
 
 import { BUILDINGS, buildingSprite, doorOf, groundOf, roundOf } from "./buildings";
 import type { Point } from "./iso";
-import { PLACES } from "./places";
+import { BED, PLACES } from "./places";
 import {
   TREE,
   buildCity,
@@ -19,7 +19,7 @@ import {
   within,
 } from "./regions";
 import { cliffsAt, shoreAt } from "./terrain";
-import { World } from "./world";
+import { RIPE, World } from "./world";
 
 const SIZE = 144;
 
@@ -404,6 +404,10 @@ function buildVillage(world: World): void {
         else if (col < 31) world.plant(col, row, "cabbage", col % 3);
       }
     }
+  for (const { x, y } of BED) {
+    world.soil.add(x + y * SIZE);
+    world.plant(x, y, "carrot", RIPE);
+  }
 }
 
 /** How many there are of each thing that grows or lies about, none quite like another. */

@@ -10,6 +10,7 @@
  * is what the ladder climbs on, more than on how big the numbers are.
  */
 
+import { words } from "../lang";
 import { BLUE, FAINT, GOLD, INK, type Question, box, dot, text } from "./question";
 import { type Rng, between } from "./spellbook";
 
@@ -107,6 +108,11 @@ export function brickQuestion({ bricks, steps }: BrickProblem): Question {
     answers: steps.map((s) => value(s.brick)),
     width: 360,
     height: 270,
+    say({ solved, tries }) {
+      const { bricks } = words();
+      if (!tries) return bricks.ask;
+      return steps[solved]?.back ? bricks.back : bricks.add;
+    },
     draw(view) {
       const now = steps[view.solved];
       let out = "";

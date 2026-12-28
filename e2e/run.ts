@@ -153,10 +153,24 @@ const scenarios: Record<string, Scenario> = {
       const knows = await page.evaluate(() => window.__mathemagicum.game.learned.has("portal"));
       same("the portal spell", knows, true);
       await page.click(".close");
+      // And something to do with it at once.
+      const quest = () =>
+        page.evaluate(() => window.__mathemagicum.game.people.find((p) => p.id === "anton")?.quest);
+      await page.waitForFunction(() => document.querySelectorAll(".sheet footer i").length === 1);
+      await page.screenshot({ path: join(SHOTS, "quest-anton.png") });
+      await page.click(".next");
+      same("what he hopes for", await quest(), "open");
       // And in at his door.
       const wall = await page.evaluate(() => window.__mathemagicum.toScreen(43.9, 34.1));
       await page.mouse.click(wall.x, wall.y - 40);
       await inside(page, "tower");
+      await leave(page);
+      // The hilltop is on her map, though she has never walked there.
+      await tool(page, "portal");
+      await page.click('.pick[data-id="hilltop"]');
+      await answer(page, "spell-portal");
+      await page.waitForSelector(".note");
+      same("what he hoped for", await quest(), "done");
     },
   },
   "somebody else entirely, in every pose": {
@@ -243,7 +257,7 @@ const scenarios: Record<string, Scenario> = {
       if (at.x < 30 || Math.abs(at.y - 37) > 1) throw new Error(`came out at ${at.x},${at.y}`);
     },
   },
-  "into the observatory, and through its telescope to the port": {
+  "into the observatory, and a bear among the stars": {
     from: [103.5, 32.5],
     learned: true,
     band: 1,
@@ -252,11 +266,35 @@ const scenarios: Record<string, Scenario> = {
       await page.mouse.click(wall.x, wall.y - 50);
       await inside(page, "observatory");
       await page.screenshot({ path: join(SHOTS, "observatory.png") });
+      // No stars at nine in the morning, only a hint of what would bring them out.
       await touch(page, 9.5, 8.5);
-      await page.click('[data-id="port"]');
-      await answer(page);
-      await page.waitForFunction(() => !window.__mathemagicum.game.indoors);
-      await page.waitForFunction(() => window.__mathemagicum.mage.y > 90);
+      await page.waitForFunction(() => {
+        const signs: { sprite: string }[] = Reflect.get(window.__mathemagicum.game, "effects");
+        return signs.some(({ sprite }) => sprite === "rune.clock");
+      });
+      await page.waitForTimeout(300);
+      same("telescopes by day", await page.locator(".telescope").count(), 0);
+      await page.screenshot({ path: join(SHOTS, "telescope-by-day.png") });
+      await page.evaluate(() => Object.assign(window.__mathemagicum.game, { hour: 22 }));
+      await touch(page, 9.5, 8.5);
+      // It is looking at the Great Bear. A drag that starts and ends on it is not a touch.
+      const lens = await page.locator(".telescope canvas").boundingBox();
+      if (!lens) throw new Error("no telescope");
+      const [x, y] = [lens.x + lens.width / 2, lens.y + lens.height / 2];
+      const joined = () => page.evaluate(() => [...window.__mathemagicum.game.joined].join());
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + 10, y + 30, { steps: 3 });
+      await page.mouse.move(x, y, { steps: 3 });
+      await page.mouse.up();
+      same("found by dragging", await joined(), "");
+      await page.mouse.click(x, y - 0.03 * lens.height);
+      same("found by touching", await joined(), "Great Bear");
+      await page.waitForTimeout(3500);
+      await page.screenshot({ path: join(SHOTS, "telescope.png") });
+      await page.click(".close");
+      same("sheets left open", await page.locator(".sheet").count(), 0);
+      same("still inside", await page.evaluate(() => window.__mathemagicum.game.indoors), true);
     },
   },
   "over the second bridge to the stones": {
@@ -281,9 +319,21 @@ const scenarios: Record<string, Scenario> = {
         return [at?.x ?? 0, at?.y ?? 0] as const;
       });
       await touch(page, ...emil);
-      await page.waitForSelector(".errand");
-      await page.screenshot({ path: join(SHOTS, "errand-emil.png") });
+      await page.waitForSelector(".sheet");
       await page.click(".close");
+      await page.waitForFunction(() => document.querySelectorAll(".sheet footer i").length === 1);
+      await page.screenshot({ path: join(SHOTS, "quest-emil.png") });
+      await page.click(".next");
+      // It is nine in the morning, and he would like to see the night.
+      await tool(page, "clock");
+      await page.click('.pick[data-id="11"]');
+      await answer(page);
+      await page.waitForSelector(".note");
+      const emilNow = await page.evaluate(() => {
+        const { game } = window.__mathemagicum;
+        return [game.people.find((p) => p.id === "emil")?.quest, game.hour >= 20];
+      });
+      same("his wish, and the night", emilNow, ["done", true]);
     },
   },
   "up the last stairs, where Nora shows the whole island": {
@@ -482,7 +532,9 @@ const scenarios: Record<string, Scenario> = {
       await page.click('[data-buy="chair"]');
       await page.click('[data-coin="5"]');
       await page.click(".check");
-      await page.waitForFunction(() => document.querySelector(".pay p")?.textContent === "5 < 6");
+      await page.waitForFunction(
+        () => document.querySelector(".pay .sum")?.textContent === "5 < 6",
+      );
       await page.screenshot({ path: join(SHOTS, "shop-pay.png") });
       await page.click('[data-coin="1"]');
       await page.click(".check");
@@ -587,8 +639,34 @@ const scenarios: Record<string, Scenario> = {
       await page.screenshot({ path: join(SHOTS, "map.png") });
       await page.click('[data-id="hilltop"]');
       await answer(page, "spell-portal");
+      // It opens beside her, and she is still on this side of it.
+      await page.waitForFunction(() => (window.__mathemagicum.game.portal?.size ?? 0) >= 1);
+      near("before the portal", await where(page), 24.5, 30.5);
+      await page.screenshot({ path: join(SHOTS, "portal.png") });
       await page.waitForFunction(() => window.__mathemagicum.mage.z === 3);
       near("through the portal", await where(page), 14.5, 13.5);
+      await page.waitForFunction(() => !window.__mathemagicum.game.portal);
+      await page.waitForFunction(() => window.__mathemagicum.settled());
+      // And on, by whoever wants less movement.
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await tool(page, "portal");
+      // A finger on the middle of a dot gets that one, however close the next is.
+      const got = await page.evaluate(() =>
+        [...document.querySelectorAll<SVGElement>(".pick")].map((pick) => {
+          const { left, top, width, height } = (
+            pick.querySelector("circle") as SVGElement
+          ).getBoundingClientRect();
+          const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+          return [pick.dataset.id, hit?.closest<SVGElement>(".pick")?.dataset.id];
+        }),
+      );
+      same("dots on the map", got.length, 10);
+      for (const [wanted, hit] of got) same("the dot touched", hit, wanted);
+      await page.click('[data-id="orchard"]');
+      await answer(page, "spell-portal");
+      await page.waitForFunction(() => window.__mathemagicum.mage.x > 30);
+      await page.waitForFunction(() => !window.__mathemagicum.game.portal);
+      near("in the orchard", await where(page), 36.5, 14.5);
     },
   },
   "turn the clock to night": {
@@ -604,7 +682,7 @@ const scenarios: Record<string, Scenario> = {
       await page.waitForTimeout(300);
     },
   },
-  "Tomo wants carrots, and an unknown rune says who has it": {
+  "an unknown rune says who has it, and Tomo has carrots to share": {
     from: [57.5, 107.5],
     phone: true,
     async play(page) {
@@ -620,15 +698,27 @@ const scenarios: Record<string, Scenario> = {
         await page.waitForSelector(".sheet");
       };
       await talk();
-      await page.screenshot({ path: join(SHOTS, "errand-tomo.png") });
+      const tomo = () =>
+        page.evaluate(() => {
+          const { game } = window.__mathemagicum;
+          return [
+            game.learned.has("share"),
+            game.people.find((p) => p.id === "tomo")?.quest,
+            (game.basket.get("carrot") ?? 0) >= 4,
+          ];
+        });
       await page.click(".close");
-      await page.evaluate(() => window.__mathemagicum.game.basket.set("carrot", 4));
-      await talk();
-      const after = await page.evaluate(() => {
-        const { game } = window.__mathemagicum;
-        return [game.learned.has("share"), game.basket.get("carrot")];
-      });
-      same("spell and carrots left", after, [true, 1]);
+      await page.waitForFunction(() => document.querySelectorAll(".sheet footer i").length === 1);
+      await page.screenshot({ path: join(SHOTS, "quest-tomo.png") });
+      await page.click(".next");
+      same("given for nothing", await tomo(), [true, "open", false]);
+      await page.screenshot({ path: join(SHOTS, "carrots-tomo.png") });
+      await tool(page, "share");
+      await touch(page, 56.5, 104.5);
+      await answer(page);
+      await page.waitForSelector(".note");
+      await page.screenshot({ path: join(SHOTS, "thanks-tomo.png") });
+      same("shared out", await tomo(), [true, "done", true]);
     },
   },
   "a spirit woken, set to work, and its bowl emptied": {
@@ -693,7 +783,7 @@ const scenarios: Record<string, Scenario> = {
       await touch(page, 45.5, 41.5);
       await page.click('.tray [data-card="wait"]');
       await page.click('.tray [data-card="repeat"]');
-      await page.click('.ways [aria-label="repeat 3"]');
+      await page.click('.ways [aria-label="Repeat 3"]');
       await page.click('.ways [data-tool="out"]');
       await page.click('.tray [data-card="flip"]');
       const program = () =>
@@ -726,6 +816,8 @@ const scenarios: Record<string, Scenario> = {
       await page.click('[data-id="debug"]');
       await page.click('[data-id="spells"]');
       await page.waitForSelector('[data-id="spells"]:disabled');
+      await page.click('[data-id="places"]');
+      await page.waitForSelector('[data-id="places"]:disabled');
       await page.screenshot({ path: join(SHOTS, "debug.png") });
       await page.click(".close");
       same("sheets left open", await page.locator(".sheet").count(), 0);
@@ -734,21 +826,47 @@ const scenarios: Record<string, Scenario> = {
       await tool(page, "clock");
       await page.click('.pick[data-id="3"]');
       await answer(page);
+      // And to somewhere she has never been.
+      await tool(page, "portal");
+      await page.click('.pick[data-id="hilltop"]');
+      await answer(page, "spell-portal");
+      await page.waitForFunction(() => window.__mathemagicum.mage.z === 3);
+    },
+  },
+  "harder sums, and in Croatian and German": {
+    from: [24.5, 30.5],
+    async play(page) {
+      const title = () => page.locator(".options h1").textContent();
+      const crops = () => page.locator(".basket h2").first().textContent();
+      await page.click(".gear");
+      await page.click('[data-id="sums"]');
+      await page.click('[data-id="2"]');
+      same("the sums", await page.locator('[data-id="sums"] b').textContent(), "347 + 265");
+      await page.click('[data-id="hr"]');
+      same("in Croatian", [await title(), await crops()], ["Postavke", "Plodovi"]);
+      await page.screenshot({ path: join(SHOTS, "options-hr.png") });
+      await page.click('[data-id="de"]');
+      same("in German", [await title(), await crops()], ["Einstellungen", "Ernte"]);
+      await page.screenshot({ path: join(SHOTS, "options-de.png") });
+      await page.click(".close");
+      // It is still German the next time.
+      await page.reload();
+      await page.waitForSelector(".dresser .doll img");
+      same("after a reload", await page.locator(".tabs small").first().textContent(), "Gesicht");
     },
   },
   "Bruno comes over, on a phone on its side": {
     from: [24.5, 30.5],
     phone: true,
     async play(page) {
-      // Three groups in the corner, and still clear of the sums on the narrowest phone.
+      // Three groups in the corner, and still clear of the options on the narrowest phone.
       await page.setViewportSize({ width: 360, height: 740 });
       await page.waitForFunction(() => {
-        const [basket, sums, gear] = [".basket", ".sums", ".gear"].map((q) =>
+        const [basket, gear] = [".basket", ".gear"].map((q) =>
           document.querySelector(q)?.getBoundingClientRect(),
         );
-        if (!basket || !sums || !gear) return false;
-        const clear = basket.right < Math.min(sums.left, gear.left) && gear.bottom < sums.top;
-        return basket.width > 0 && clear;
+        if (!basket || !gear) return false;
+        return basket.width > 0 && basket.right < gear.left;
       });
       await page.setViewportSize({ width: 844, height: 390 });
       await page.waitForFunction(() => {

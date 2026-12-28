@@ -20,9 +20,21 @@ import type { Daylight, Rgb, Sunbeam } from "../world/daylight";
 import { DETAIL } from "../world/iso";
 import { type Atlas, SPARE, type Sprite } from "./atlas";
 
-const FLOATS = 8;
+const FLOATS = 11;
+/** How far past its own edges the wind can take a sprite. */
+const BLOWN = 6;
 /** A sprite's page goes to the graphics card inside its `v`, as so many of these. */
 const PAGE = 8192;
+
+/** What the wind does to a sprite. */
+export interface Sway {
+  /** How far the end of it goes, in pixels. */
+  give: number;
+  /** How far behind the wind it is. */
+  lag: number;
+  /** A shadow lies along the ground, so it is from side to side that it gets further from its foot. */
+  flat?: boolean;
+}
 
 interface View {
   left: number;
@@ -44,7 +56,7 @@ export class Batch {
    * `x` and `y` are world pixels, `depth` the point's `x + y` in units.
    * An animated sprite plays by itself unless a `frame` is held.
    */
-  add(sprite: Sprite, x: number, y: number, depth: number, frame?: number): void {
+  add(sprite: Sprite, x: number, y: number, depth: number, frame?: number, sway?: Sway): void {
     const at = this.count * FLOATS;
     if (at + FLOATS > this.data.length) {
       const grown = new Float32Array(this.data.length * 2);
@@ -61,6 +73,10 @@ export class Batch {
         sprite.v + sprite.page * PAGE,
         sprite.width,
         sprite.height,
+        sway?.give ?? 0,
+        // Where its foot is: so many rows down, or for a shadow, less than none, columns across.
+        sway?.flat ? Math.min(-1, sprite.ox) : Math.max(1, -sprite.oy),
+        sway?.lag ?? 0,
       ],
       at,
     );
@@ -74,8 +90,11 @@ export class Batch {
     const { data } = from;
     for (let at = 0; at < from.count * FLOATS; at += FLOATS) {
       const [x, y] = [data[at] as number, data[at + 1] as number];
-      if (x > view.right || y > view.bottom) continue;
-      if (x + (data[at + 6] as number) < view.left || y + (data[at + 7] as number) < view.top)
+      if (x - BLOWN > view.right || y - BLOWN > view.bottom) continue;
+      if (
+        x + BLOWN + (data[at + 6] as number) < view.left ||
+        y + (data[at + 7] as number) < view.top
+      )
         continue;
       const to = this.count++ * FLOATS;
       for (let i = 0; i < FLOATS; i++) this.data[to + i] = data[at + i] as number;
@@ -91,26 +110,74 @@ const SPRITE_VERTEX = `#version 300 es
 precision highp float;
 layout(location = 0) in vec4 place;  // x, y, depth, frames: less than none for a mirror
 layout(location = 1) in vec4 source; // u, v and page, width, height
+layout(location = 2) in vec3 sway;   // how far it gives, where its foot is, how far behind the wind
 uniform vec2 camera;
 uniform vec2 view;
 uniform float tick;
+uniform float time;
 out vec2 texel;
+flat out vec4 room;
+flat out vec4 blown; // how far, where its foot is, when, and how hard: less than none for what stands still
 flat out float base;
 flat out int page;
 flat out int turned;
 void main() {
   vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+  // What gives to the wind needs a little room round it to do that in.
+  if (sway.x > 0.0) corner += (corner * 2.0 - 1.0) * ${BLOWN}.0 / source.zw;
   vec2 at = (place.xy + corner * source.zw - camera) / view * 2.0 - 1.0;
   gl_Position = vec4(at.x, -at.y, 0.0, 1.0);
   page = int(source.y / ${PAGE}.0);
   texel = vec2(source.x, mod(source.y, ${PAGE}.0)) + vec2(place.w < 0.0 ? 1.0 - corner.x : corner.x, corner.y) * source.zw
     + vec2(mod(tick, abs(place.w)) * source.z, 0.0);
   base = place.z;
+  room = vec4(source.x, mod(source.y, ${PAGE}.0), source.zw);
+  // Always a little one way, more in a gust, and never quite the same twice.
+  float when = time - sway.z;
+  float gust = 0.5 + 0.5 * sin(when * 0.43) * sin(when * 0.19 + 1.0);
+  float wind = 0.15 + 0.35 * gust + (0.2 + 0.4 * gust) * sin(when * 1.7) + 0.12 * sin(when * 3.9);
+  // At no time at all there is no wind either.
+  if (time <= 0.0) wind = gust = 0.0;
+  else gust = 0.4 + gust * 0.6;
+  blown = vec4(sway.x * wind, sway.y, when * 2.4, sway.x > 0.0 ? gust : -1.0);
   turned = place.w < 0.0 ? 1 : 0;
 }`;
 
-/** With `notes`, for what is still to be lit; without, for what is finished as it is. */
-const spriteFragment = (notes: boolean) => `#version 300 es
+const LEAFY = `
+/** Whether there is some of the sprite this far off, to both sides. */
+bool leafy(vec2 from, vec2 off) {
+  vec4 ends = vec4(from - off, from + off);
+  if (any(lessThan(ends.xy, room.xy)) || any(greaterThanEqual(ends.zw, room.xy + room.zw))) return false;
+  return texelFetch(colors, ivec3(floor(ends.xy), page), 0).a > 0.5
+    && texelFetch(colors, ivec3(floor(ends.zw), page), 0).a > 0.5;
+}`;
+
+const BLOW = `
+  if (blown.w >= 0.0) {
+    vec2 own = floor(texel - room.xy);
+    bool flatly = blown.y < 0.0;
+    float high = flatly ? (own.x + blown.y) / (room.z + blown.y) : 1.0 - own.y / blown.y;
+    // The foot stays where it is and the stem bends, but a crown goes over all in one piece.
+    from.x -= floor(blown.x * smoothstep(0.0, 0.6, high) + 0.5);
+    vec2 inside = floor(from) - room.xy;
+    if (any(lessThan(inside, vec2(0.0))) || any(greaterThanEqual(inside, room.zw))) discard;
+    // Well within the leaves they stir, and turn their pale sides up as the gust goes through.
+    // The outline is left alone: if that is all that moves, the tree looks like jelly.
+    if (blown.w > 0.0 && !flatly && high > 0.3 && leafy(from, vec2(3.0, 0.0)) && leafy(from, vec2(0.0, 3.0))) {
+      // Two ripples that cross, so that it goes in clumps and not in stripes.
+      float wave = 0.65 * sin(inside.x * 0.21 + inside.y * 0.1 - blown.z)
+        + 0.5 * sin(inside.x * 0.17 - inside.y * 0.33 - blown.z * 0.6);
+      from += floor(vec2(1.6, 0.9) * blown.w * wave + 0.5);
+      tone = wave > 1.1 - 0.6 * blown.w ? 1.13 : wave < -0.8 ? 0.94 : 1.0;
+    }
+  }`;
+
+/**
+ * With `notes`, for what is still to be lit; without, for what is finished as it is.
+ * What the wind does is left out unless `windy`: the ground is most of the picture, and
+ * every pixel of it would pay for that.
+ */
+const spriteFragment = (notes: boolean, windy: boolean) => `#version 300 es
 precision highp float;
 precision highp sampler2DArray;
 uniform sampler2DArray colors;
@@ -118,19 +185,25 @@ uniform sampler2DArray depths;
 uniform vec4 tint; // alpha 0 keeps the sprite's own colours
 uniform float person;
 in vec2 texel;
+flat in vec4 room;
+flat in vec4 blown;
 flat in float base;
 flat in int page;
 flat in int turned;
 layout(location = 0) out vec4 color;
 ${notes ? "layout(location = 1) out vec4 note; // how near, in two bytes, which way it faces, and who it is" : ""}
+${windy ? LEAFY : ""}
 void main() {
-  ivec3 at = ivec3(floor(texel), page);
+  vec2 from = texel;
+  float tone = 1.0;
+${windy ? BLOW : ""}
+  ivec3 at = ivec3(floor(from), page);
   vec4 own = texelFetch(colors, at, 0);
   if (own.a < 0.5) discard;
   ivec2 shape = ivec2(texelFetch(depths, at, 0).rg * 255.0 + 0.5);
   float near = base + float(shape.r) + 384.0;
   gl_FragDepth = 1.0 - near / 16384.0;
-  color = tint.a > 0.0 ? tint : vec4(own.rgb, 1.0);
+  color = tint.a > 0.0 ? tint : vec4(min(own.rgb * tone, 1.0), 1.0);
 ${
   notes
     ? `int facing = turned == 1 && shape.g != 255 ? (shape.g & 15) << 4 | shape.g >> 4 : shape.g;
@@ -263,6 +336,36 @@ void main() {
   color = vec4(texture(finished, at / size).rgb, 1.0);
 }`;
 
+/**
+ * A round hole in the picture with another one behind it, and light turning round its rim. It
+ * stands upright on the ground, so that whatever is nearer goes in front of it.
+ */
+const PORTAL_FRAGMENT = `#version 300 es
+precision highp float;
+uniform sampler2D beyond;
+uniform vec2 middle; // in pixels of the view, from its top left
+uniform float radius;
+uniform float foot;  // the row where it stands
+uniform float base;  // how near it is there
+uniform float high;
+uniform float time;
+out vec4 color;
+void main() {
+  vec2 off = vec2(gl_FragCoord.x, high - gl_FragCoord.y) - middle;
+  float turn = atan(off.y, off.x);
+  float far = length(off) + 1.2 * sin(turn * 7.0 + time * 4.0) + 0.8 * sin(turn * 11.0 - time * 5.0);
+  if (far > radius) discard;
+  // The middle of what a sprite's own depths can be is 128, on top of the 384 they all have.
+  // Its lowest edge dips below where it stands, and lies on the ground there.
+  float near = base + 2.0 + max(0.0, off.y + middle.y - foot) + 512.0;
+  gl_FragDepth = clamp(1.0 - near / 16384.0, 0.0, 1.0);
+  float inside = radius - far;
+  float swirl = sin(turn * 6.0 + inside * 0.35 - time * 7.0);
+  vec3 rim = swirl > 0.55 ? vec3(0.95, 0.9, 1.0) : swirl > -0.35 ? vec3(0.7, 0.52, 1.0) : vec3(0.47, 0.27, 0.86);
+  if (inside < 2.5 || (inside > 15.0 && inside < 17.0)) rim = vec3(0.15, 0.1, 0.22);
+  color = vec4(inside < 17.0 ? rim : texelFetch(beyond, ivec2(gl_FragCoord.xy), 0).rgb, 1.0);
+}`;
+
 /** What is written beside a pixel where nothing is drawn: far off, and facing up. */
 const NOBODY = [0, 0, 0x77 / 255, 0] as const;
 
@@ -348,13 +451,14 @@ function lampsIn(all: readonly Lamp[], view: View, lit: number, wild: number): L
   return seen.slice(0, LAMPS).map(({ lamp }) => lamp);
 }
 
-const SPRITE_UNIFORMS = ["camera", "view", "tick", "tint", "person"] as const;
+const SPRITE_UNIFORMS = ["camera", "view", "tick", "time", "tint", "person"] as const;
 const LIGHT_UNIFORMS = [
   ...(["camera", "view", "sky", "key", "towards", "lamps", "glows", "lampCount"] as const),
   ...(["shine", "lift", "beams", "beamCount", "sun", "sunColor"] as const),
 ] as const;
 
 const SCREEN_UNIFORMS = ["offset", "zoom", "tall"] as const;
+const PORTAL_UNIFORMS = ["middle", "radius", "foot", "base", "high", "time"] as const;
 
 type Uniforms<Name extends string> = Record<Name, WebGLUniformLocation | null>;
 
@@ -390,6 +494,34 @@ function programOf<Name extends string>(
   return { program, uniforms };
 }
 
+/** Somewhere else to be seen through a hole in the picture. */
+export interface Opening {
+  /** Where it stands, in world pixels, and how near that is. */
+  x: number;
+  y: number;
+  depth: number;
+  /** How much of its full size it is. */
+  size: number;
+  /** How much of the way it is from that to filling the whole view, 0 to 1. */
+  widened: number;
+  /** From a place on this side to the one seen there, in whole world pixels. */
+  shift: { x: number; y: number };
+  /** The light over there. */
+  sky: Sky;
+}
+
+/** Of a portal at its full size, in pixels, and how much of that is above where it stands. */
+const RADIUS = 88;
+const RAISED = 70;
+
+/** Part of the view: its left, its top, and its size. */
+interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 /** Somewhere off the screen to draw. */
 interface Canvases {
   /** The colours and the notes, before there is any light. */
@@ -402,13 +534,20 @@ interface Canvases {
   height: number;
 }
 
+type SpriteProgram = ReturnType<typeof programOf<(typeof SPRITE_UNIFORMS)[number]>>;
+/** One for what stands still, and one for what the wind may move. */
+type SpritePrograms = Record<"calm" | "windy", SpriteProgram>;
+
 export class Renderer {
   private readonly gl: WebGL2RenderingContext;
-  private readonly noted: ReturnType<typeof programOf<(typeof SPRITE_UNIFORMS)[number]>>;
-  private readonly finished: ReturnType<typeof programOf<(typeof SPRITE_UNIFORMS)[number]>>;
+  private readonly noted: SpritePrograms;
+  private readonly finished: SpritePrograms;
   /** Whichever of those two is drawing now. */
-  private sprites: ReturnType<typeof programOf<(typeof SPRITE_UNIFORMS)[number]>>;
+  private sprites: SpritePrograms;
   private readonly lighting: ReturnType<typeof programOf<(typeof LIGHT_UNIFORMS)[number]>>;
+  private readonly portal: ReturnType<typeof programOf<(typeof PORTAL_UNIFORMS)[number]>>;
+  /** What is on the other side of it. Most of the time there is none. */
+  private beyond: WebGLTexture | null = null;
   private readonly screen: ReturnType<typeof programOf<(typeof SCREEN_UNIFORMS)[number]>>;
   /** The lighting makes up its own corners, and wants nothing sent. */
   private readonly nothing: WebGLVertexArrayObject;
@@ -425,12 +564,16 @@ export class Renderer {
     if (!gl) throw new Error("this browser has no WebGL 2");
     this.gl = gl;
 
-    [this.noted, this.finished] = [true, false].map((notes) =>
-      programOf(gl, [SPRITE_VERTEX, spriteFragment(notes)], SPRITE_UNIFORMS, {
+    const spriteProgram = (notes: boolean, windy: boolean) =>
+      programOf(gl, [SPRITE_VERTEX, spriteFragment(notes, windy)], SPRITE_UNIFORMS, {
         colors: 0,
         depths: 1,
-      }),
-    ) as [typeof this.sprites, typeof this.sprites];
+      });
+    const both = (notes: boolean): SpritePrograms => ({
+      calm: spriteProgram(notes, false),
+      windy: spriteProgram(notes, true),
+    });
+    [this.noted, this.finished] = [both(true), both(false)];
     this.sprites = this.finished;
     this.lighting = programOf(gl, [LIGHT_VERTEX, LIGHT_FRAGMENT], LIGHT_UNIFORMS, {
       drawn: 2,
@@ -439,6 +582,7 @@ export class Renderer {
     this.screen = programOf(gl, [SCREEN_VERTEX, SCREEN_FRAGMENT], SCREEN_UNIFORMS, {
       finished: 4,
     });
+    this.portal = programOf(gl, [SCREEN_VERTEX, PORTAL_FRAGMENT], PORTAL_UNIFORMS, { beyond: 5 });
     this.nothing = gl.createVertexArray();
 
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
@@ -477,6 +621,8 @@ export class Renderer {
       for (const texture of textures) gl.deleteTexture(texture);
       gl.deleteRenderbuffer(depth);
     }
+    gl.deleteTexture(this.beyond);
+    this.beyond = null;
     // One more than fits, for the camera may stand part of the way across a pixel.
     const size = (side: number) => Math.ceil(side / this.zoom) + 1;
     const [width, height] = [size(canvas.width), size(canvas.height)];
@@ -551,6 +697,8 @@ export class Renderer {
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
   }
 
+  /** For whoever has asked their tablet for less movement, the wind holds its breath. */
+  private readonly calm = window.matchMedia("(prefers-reduced-motion: reduce)");
   private readonly seen = new Map<Batch, Batch>();
 
   /** Send the part of a batch that is in view: most of the island never is. */
@@ -573,9 +721,9 @@ export class Renderer {
       this.arrays.set(batch, array);
       gl.bindVertexArray(array.vao);
       gl.bindBuffer(gl.ARRAY_BUFFER, array.buffer);
-      for (const slot of [0, 1]) {
+      for (const slot of [0, 1, 2]) {
         gl.enableVertexAttribArray(slot);
-        gl.vertexAttribPointer(slot, 4, gl.FLOAT, false, FLOATS * 4, slot * 16);
+        gl.vertexAttribPointer(slot, slot === 2 ? 3 : 4, gl.FLOAT, false, FLOATS * 4, slot * 16);
         gl.vertexAttribDivisor(slot, 1);
       }
     }
@@ -583,10 +731,16 @@ export class Renderer {
     gl.bufferData(gl.ARRAY_BUFFER, batch.data.subarray(0, batch.count * FLOATS), gl.DYNAMIC_DRAW);
   }
 
-  private draw(batch: Batch, tint: readonly [number, number, number, number] = [0, 0, 0, 0]): void {
+  private draw(
+    batch: Batch,
+    tint: readonly [number, number, number, number] = [0, 0, 0, 0],
+    how: keyof SpritePrograms = "calm",
+  ): void {
     const array = this.arrays.get(batch);
     if (!array || !batch.count) return;
-    this.gl.uniform4f(this.sprites.uniforms.tint, ...tint);
+    const { program, uniforms } = this.sprites[how];
+    this.gl.useProgram(program);
+    this.gl.uniform4f(uniforms.tint, ...tint);
     this.gl.bindVertexArray(array.vao);
     this.gl.drawArraysInstanced(this.gl.TRIANGLE_STRIP, 0, 4, batch.count);
   }
@@ -636,7 +790,100 @@ export class Renderer {
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, cells);
   }
 
-  render(scene: Scene, corner: { x: number; y: number }, tick: number, sky: Sky): void {
+  /** `now` is in seconds. */
+  render(
+    scene: Scene,
+    corner: { x: number; y: number },
+    now: number,
+    sky: Sky,
+    opening?: Opening,
+  ): void {
+    if (!opening) {
+      this.paint(scene, corner, now, sky);
+      return;
+    }
+    const { gl, canvases } = this;
+    if (!canvases) return;
+    const { width, height } = canvases;
+    const [x, y] = [opening.x - Math.floor(corner.x), opening.y - Math.floor(corner.y)];
+    const { size, widened, shift } = opening;
+    const middle = { x, y: y - RAISED * size };
+    // Far enough to reach the furthest corner, and take the rim out of sight.
+    const whole =
+      Math.hypot(Math.max(middle.x, width - middle.x), Math.max(middle.y, height - middle.y)) + 20;
+    const radius = RADIUS * size + (whole - RADIUS * size) * widened;
+    const [left, top] = [middle.x - radius, middle.y - radius].map((v) =>
+      Math.max(0, Math.floor(v - 3)),
+    ) as [number, number];
+    const box = {
+      ...{ x: left, y: top },
+      width: Math.min(width, Math.ceil(middle.x + radius + 3)) - left,
+      height: Math.min(height, Math.ceil(middle.y + radius + 3)) - top,
+    };
+    if (box.width <= 0 || box.height <= 0 || radius < 2) {
+      this.paint(scene, corner, now, sky);
+      return;
+    }
+
+    // First the other side, only as much of it as will be seen, and that is put by.
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(box.x, height - box.y - box.height, box.width, box.height);
+    this.paint(scene, { x: corner.x + shift.x, y: corner.y + shift.y }, now, opening.sky, "aside");
+    gl.disable(gl.SCISSOR_TEST);
+    this.putBy(canvases, box);
+    this.paint(
+      scene,
+      corner,
+      now,
+      sky,
+      () => {
+        const { program, uniforms } = this.portal;
+        gl.useProgram(program);
+        gl.uniform2f(uniforms.middle, middle.x, middle.y);
+        gl.uniform1f(uniforms.radius, radius);
+        gl.uniform1f(uniforms.foot, y);
+        // Once she is through, nothing on this side stays in front of it.
+        gl.uniform1f(uniforms.base, widened ? 16384 : opening.depth);
+        gl.uniform1f(uniforms.high, height);
+        gl.uniform1f(uniforms.time, this.calm.matches ? 0 : now);
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(box.x, height - box.y - box.height, box.width, box.height);
+        gl.bindVertexArray(this.nothing);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        gl.disable(gl.SCISSOR_TEST);
+      },
+      widened > 0,
+    );
+  }
+
+  /** Keep part of what is on the lit canvas. */
+  private putBy({ lit, width, height }: Canvases, box: Box): void {
+    const { gl } = this;
+    gl.activeTexture(gl.TEXTURE5);
+    if (!this.beyond) {
+      this.beyond = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, this.beyond);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, width, height);
+      for (const filter of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER])
+        gl.texParameteri(gl.TEXTURE_2D, filter, gl.NEAREST);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, lit);
+    const up = height - box.y - box.height;
+    gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, box.x, up, box.x, up, box.width, box.height);
+  }
+
+  /**
+   * The view from one place. It is put on the screen, unless it is only wanted `"aside"`, on the
+   * lit canvas. Otherwise `extra` is something more to draw in it: among the rest, or `over` it all.
+   */
+  private paint(
+    scene: Scene,
+    corner: { x: number; y: number },
+    now: number,
+    sky: Sky,
+    extra?: "aside" | (() => void),
+    over = false,
+  ): void {
     const { gl, canvas, canvases, zoom } = this;
     if (!canvases) return;
     const { width, height } = canvases;
@@ -644,7 +891,7 @@ export class Renderer {
     // For most of the day the light changes nothing, and then there is no need to reckon it.
     const asDrawn = isPlain(sky);
     // Nor any to draw it anywhere but on the screen, if it is not to be enlarged.
-    const atOnce = asDrawn && zoom === 1;
+    const atOnce = asDrawn && zoom === 1 && !extra;
     const onto = atOnce ? null : canvases.lit;
     this.copyExtras();
     const camera = { x: Math.floor(corner.x), y: Math.floor(corner.y) };
@@ -669,12 +916,16 @@ export class Renderer {
       this.upload(batch);
     // Off the screen there is a row more than fits; on it, that one goes below the bottom.
     gl.viewport(0, atOnce ? canvas.height - height : 0, width, height);
-    const drawWith = (sprites: typeof this.sprites) => {
+    const drawWith = (sprites: SpritePrograms) => {
       this.sprites = sprites;
-      gl.useProgram(sprites.program);
-      gl.uniform2f(sprites.uniforms.camera, camera.x, camera.y);
-      gl.uniform2f(sprites.uniforms.view, width, height);
-      gl.uniform1f(sprites.uniforms.tick, tick);
+      for (const { program, uniforms } of [sprites.calm, sprites.windy]) {
+        gl.useProgram(program);
+        gl.uniform2f(uniforms.camera, camera.x, camera.y);
+        gl.uniform2f(uniforms.view, width, height);
+        gl.uniform1f(uniforms.tick, Math.floor(now / 0.17));
+        gl.uniform1f(uniforms.time, this.calm.matches ? 0 : now);
+        gl.uniform1f(uniforms.person, 0);
+      }
     };
     drawWith(asDrawn ? this.finished : this.noted);
 
@@ -684,10 +935,10 @@ export class Renderer {
     gl.clearBufferfv(gl.COLOR, 0, [...sky.beyond, 1]);
     if (!asDrawn) gl.clearBufferfv(gl.COLOR, 1, NOBODY);
     gl.clearBufferfi(gl.DEPTH_STENCIL, 0, 1, 0);
-    gl.uniform1f(this.sprites.uniforms.person, 0);
     this.draw(still);
-    this.draw(things);
-    gl.uniform1f(this.sprites.uniforms.person, 1);
+    this.draw(things, undefined, "windy");
+    gl.useProgram(this.sprites.calm.program);
+    gl.uniform1f(this.sprites.calm.uniforms.person, 1);
     this.draw(scene.moving);
     this.draw(scene.followed);
 
@@ -702,6 +953,7 @@ export class Renderer {
     // Nothing is lit from here on: it either shines, or is only a tint.
     this.draw(shining);
     this.draw(scene.glowing);
+    if (typeof extra === "function" && !over) extra();
 
     gl.depthMask(false);
     gl.enable(gl.BLEND);
@@ -713,7 +965,7 @@ export class Renderer {
     // Only where the ground is exactly at the shadow's depth: it lies on the
     // level it was thrown on, and never hangs in the air past a cliff's edge.
     gl.depthFunc(gl.EQUAL);
-    this.draw(thingShadows, [...SHADOW, daylight.shadow]);
+    this.draw(thingShadows, [...SHADOW, daylight.shadow], "windy");
     gl.depthFunc(gl.LEQUAL);
     this.draw(scene.movingShadows, [...SHADOW, daylight.shadow]);
     gl.disable(gl.STENCIL_TEST);
@@ -729,8 +981,9 @@ export class Renderer {
     gl.disable(gl.BLEND);
     gl.depthFunc(gl.ALWAYS);
     this.draw(scene.signs);
+    if (typeof extra === "function" && over) extra();
 
-    if (atOnce) return;
+    if (atOnce || extra === "aside") return;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.disable(gl.DEPTH_TEST);
     gl.viewport(0, 0, canvas.width, canvas.height);

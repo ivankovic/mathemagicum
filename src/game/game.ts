@@ -5,6 +5,7 @@
 
 import type { Atlas } from "../engine/atlas";
 import type { Scene } from "../engine/renderer";
+import { words } from "../lang";
 import { addPerson, pieceSprite, place } from "../scene";
 import { coinQuestion, cropPrice, priceOf } from "../shop/money";
 import { LONGEST, arrayQuestion } from "../spells/array";
@@ -18,7 +19,8 @@ import { shareProblem, shareQuestion } from "../spells/share";
 import { CROPS, type Crop, KNOWN_FROM_THE_START, SPELLS, type Spell } from "../spells/spellbook";
 import type { Tool } from "../ui/hud";
 import { openOptions } from "../ui/options";
-import type { Panels } from "../ui/panel";
+import type { Page, Panels } from "../ui/panel";
+import { lookAtStars } from "../ui/telescope";
 import { ANIMALS, type Animal, pacesOf, shadowOf, swims, waterOf } from "../world/animals";
 import {
   BUILDINGS,
@@ -36,7 +38,8 @@ import { isNight } from "../world/daylight";
 import { residentOf } from "../world/folk";
 import { buildRoom } from "../world/interiors";
 import { DETAIL, type Point, project } from "../world/iso";
-import { PEOPLE, PLACES, type Person } from "../world/places";
+import { BED, PEOPLE, PLACES, type Person } from "../world/places";
+import { Portal, besideHer } from "../world/portal";
 import { BRAMBLES } from "../world/regions";
 import {
   FIRES,
@@ -56,7 +59,15 @@ import { Walker } from "../world/walker";
 import { type Prop, RIPE, type World } from "../world/world";
 import { Glade, SLEEPER } from "./glade";
 import type { Item } from "./inventory";
-import { gardening, spellLesson, spiritLesson, welcome } from "./lessons";
+import {
+  GOAL,
+  type Quest,
+  gardening,
+  questOf,
+  spellLesson,
+  spiritLesson,
+  welcome,
+} from "./lessons";
 import type { Bud } from "./tree";
 
 /** How near is near enough to talk, or to reach down and pick. In tiles. */
@@ -75,11 +86,13 @@ const HOP = 0.45;
 /** How far off, in tiles, animals and townsfolk go about their day. The screen is less. */
 const NEARBY = 34;
 
-export const SAMPLES = ["3 + 4", "27 + 45", "347 + 265"] as const;
+const SAMPLES = ["3 + 4", "27 + 45", "347 + 265"] as const;
 
 interface Neighbour extends Person {
   walker: Walker;
   met: boolean;
+  /** Whether what they hoped she would do with their spell is still to be done. */
+  quest?: "open" | "done";
   /** Seconds until they stroll somewhere else. */
   rest: number;
 }
@@ -130,11 +143,17 @@ export class Game {
   building: Building = COTTAGE;
   indoors = false;
   readonly reached = new Set<string>(["village"]);
+  /** The constellations she has joined up at the telescope. */
+  readonly joined = new Set<string>();
   ladder = new Ladder(0);
   hour = 9;
   tool: Tool | null = null;
   /** Called when the buttons need drawing again. */
   onChange: () => void = () => {};
+  /** The way to somewhere else, while it is open. */
+  portal: Portal | null = null;
+  /** Whether less movement has been asked for. */
+  calm = false;
   /** Called when the mage is suddenly somewhere else. */
   onTravel: () => Promise<void> = async () => {};
 
@@ -151,7 +170,11 @@ export class Game {
   private beenIn = false;
   private built = false;
   private hoursToTurn = 0;
+  /** Whether it was night when she began to turn them, until she has. */
+  private turnedFrom: boolean | null = null;
   private busy = false;
+  private fading = false;
+  private arrived: () => void = () => {};
   readonly glade: Glade;
   private clock = 0;
 
@@ -172,6 +195,9 @@ export class Game {
     const game = this;
     this.glade = new Glade({
       ...{ island, atlas, panels, rng, basket: this.basket, mage: this.mage },
+      get gateway() {
+        return game.gateway;
+      },
       get ladder() {
         return game.ladder;
       },
@@ -222,6 +248,11 @@ export class Game {
     return this.rooms.get(this.building) as Room;
   }
 
+  /** Both sides of the portal: what is about on either can be seen while there is one. */
+  private get gateway(): Point[] {
+    return this.portal ? [this.portal.here, this.portal.there] : [];
+  }
+
   /** Whoever is where she is: indoors, only those at home. */
   private get around(): Neighbour[] {
     return this.people.filter((p) => p.walker.world === this.world);
@@ -242,9 +273,15 @@ export class Game {
     bruno.rest = 40;
   }
 
-  async chooseSums(closable = true): Promise<void> {
+  /** The sample sum for how hard they are now. */
+  get sample(): string {
+    return SAMPLES[this.ladder.band] ?? "";
+  }
+
+  /** False if it was closed without an answer. */
+  async chooseSums(closable = true): Promise<boolean> {
     const band = await this.panels.choose(
-      "How hard the sums are",
+      words().game.whichSum,
       closable
         ? this.panels.img("rune.plus")
         : `${this.panels.img("mage.1.idle", 3)}<h1>Mathemagicum</h1>`,
@@ -254,6 +291,7 @@ export class Game {
     if (band !== null && !(closable && Number(band) === this.ladder.band))
       this.ladder = new Ladder(Number(band));
     this.onChange();
+    return band !== null;
   }
 
   update(seconds: number, steer: Point): void {
@@ -262,7 +300,9 @@ export class Game {
       this.tasks = [];
       this.seat = null;
     }
-    this.mage.update(seconds, steer);
+    // Once it is open there is no wandering off.
+    this.mage.update(seconds, this.portal ? { x: 0, y: 0 } : steer);
+    this.goWith(seconds);
     this.doTasks();
     this.useDoor(steer);
     this.rest(seconds);
@@ -276,9 +316,38 @@ export class Game {
     const turned = Math.min(this.hoursToTurn, seconds * 3.5);
     this.hoursToTurn -= turned;
     this.hour = (this.hour + turned + (this.panels.open ? 0 : seconds * HOURS_PER_SECOND)) % 24;
+    if (this.turnedFrom !== null && !this.hoursToTurn) {
+      if (isNight(this.hour) !== this.turnedFrom) this.fulfil("clock");
+      this.turnedFrom = null;
+    }
 
     for (const effect of this.effects) effect.age += seconds;
     this.effects = this.effects.filter((e) => e.age < e.life);
+  }
+
+  /** Through the portal, if one is open. */
+  private goWith(seconds: number): void {
+    const { portal } = this;
+    const now = portal?.update(seconds, this.mage);
+    if (!portal || !now) return;
+    if (now === "reached" && !this.calm) {
+      portal.pass(this.mage);
+      this.sparkle(portal.there);
+      return;
+    }
+    if (now === "done") {
+      this.portal = null;
+      this.arrived();
+    } else if (!this.fading) {
+      // Without the whole screen rushing outwards, for whoever would rather it did not.
+      this.fading = true;
+      void this.onTravel().then(() => {
+        this.fading = false;
+        this.portal = null;
+        this.mage.appear(portal.there);
+        this.arrived();
+      });
+    }
   }
 
   private stroll(person: Neighbour, seconds: number): void {
@@ -304,7 +373,8 @@ export class Game {
   /** Whether somebody could be seen, or nearly. Nobody else is worth moving. */
   private isNear(walker: Walker): boolean {
     const here = this.indoors ? walker.world === this.room : walker.world !== this.room;
-    return here && Math.hypot(walker.x - this.mage.x, walker.y - this.mage.y) < NEARBY;
+    const seen = [this.mage, ...this.gateway];
+    return here && seen.some((at) => Math.hypot(walker.x - at.x, walker.y - at.y) < NEARBY);
   }
 
   /** Set off for somewhere about their own spot. */
@@ -594,11 +664,11 @@ export class Game {
     if (tool === "clock") return this.turnTheClock();
     if (tool === "times") {
       const what = await this.panels.choose(
-        "What to multiply",
+        words().game.whatToMultiply,
         this.panels.img("rune.times"),
         (["plus", "minus", ...(this.indoors ? [] : CROPS)] as const).map((id) => ({
           id,
-          label: id,
+          label: isCrop(id) ? words().game.plant(id) : words().spells[id],
           html: this.panels.img(`${isCrop(id) ? "icon" : "rune"}.${id}`, 3),
         })),
       );
@@ -702,6 +772,7 @@ export class Game {
     if (!(await this.cast("share", shareQuestion(problem)))) return;
     for (const tile of patch.slice(0, problem.total)) this.pick(tile);
     this.drop();
+    if (BED.some((b) => b.x === at.x && b.y === at.y)) this.fulfil("share");
   }
 
   private async multiply(x: number, y: number, ground: Point | null): Promise<void> {
@@ -749,16 +820,25 @@ export class Game {
     return toMark(at.x, at.y);
   }
 
-  private async travel(header = this.panels.img("rune.portal")): Promise<void> {
+  private async travel(
+    header = this.panels.img("rune.portal"),
+    say = words().game.whereTo,
+  ): Promise<void> {
     const here = this.whereabouts();
     const places = PLACES.map((p) => ({ ...p, mark: toMark(p.x, p.y) })).filter(
       ({ mark }) => mark.x !== here.x || mark.y !== here.y,
     );
     const id = await this.panels.map(
       header,
+      places.every((p) => this.reached.has(p.id)) ? say : `${say} ${words().game.walkFirst}`,
       this.map,
       here,
-      places.map((p) => ({ id: p.id, mark: p.mark, open: this.reached.has(p.id) })),
+      places.map((p) => ({
+        id: p.id,
+        name: words().places[p.id],
+        mark: p.mark,
+        open: this.reached.has(p.id),
+      })),
     );
     const to = places.find((p) => p.id === id);
     if (!to) return;
@@ -767,14 +847,17 @@ export class Game {
     const question = portalQuestion(here, to.mark, this.ladder.rung("portal"), this.map);
     if (!(await this.cast("portal", question))) return;
     this.busy = true;
-    this.gate();
-    await this.onTravel();
-    // It may have been cast from beside the telescope.
-    this.indoors = false;
-    this.mage.world = this.world;
-    this.mage.appear(this.world.nearestOpen(to));
-    this.gate();
+    const at = this.world.nearestOpen(to);
+    const there = { ...at, z: this.world.heightAt(at.x, at.y) ?? 0 };
+    const portal = new Portal(besideHer(this.world, this.mage), there);
+    this.portal = portal;
+    this.mage.turnTo(portal.here);
+    this.sparkle(portal.here);
+    await new Promise<void>((resolve) => {
+      this.arrived = resolve;
+    });
     this.busy = false;
+    if (id === GOAL) this.fulfil("portal");
   }
 
   private async turnTheClock(): Promise<void> {
@@ -783,6 +866,7 @@ export class Game {
     if (!hours) return;
     if (await this.cast("clock", clockQuestion(now, hours, this.ladder.rung("clock")))) {
       this.hoursToTurn = hours;
+      this.turnedFrom = isNight(this.hour);
       this.show("rune.clock", this.mage, 3, -14);
     }
   }
@@ -839,11 +923,15 @@ export class Game {
     const { img } = this.panels;
     const icon = (name: string) => img.call(this.panels, name, 3);
     const use = piece.name === "bed" ? "moon" : FIRES.includes(piece.name) ? "sun" : "hand";
-    const what = await this.panels.choose(piece.name, icon(`icon.${piece.name}`), [
-      { id: "use", label: "use", html: icon(use) },
-      { id: "turn", label: "turn", html: icon("turn") },
-      { id: "take", label: "take", html: icon("basket") },
-    ]);
+    const what = await this.panels.choose(
+      words().game.withPiece(name),
+      icon(`icon.${piece.name}`),
+      [
+        { id: "use", label: words().buttons.use, html: icon(use) },
+        { id: "turn", label: words().buttons.turn, html: icon("turn") },
+        { id: "take", label: words().buttons.take, html: icon("basket") },
+      ],
+    );
     if (what === "use") this.use(piece);
     else if (what === "turn") {
       if (!this.room.turnRound(piece, tileOf(this.mage))) this.refuse(middleOf(piece));
@@ -856,8 +944,16 @@ export class Game {
 
   private use(piece: Piece): void {
     if (piece.name === "telescope") {
-      const nora = this.people.find((p) => p.id === "nora");
-      if (nora) return void this.lookOut(this.header(nora));
+      this.mage.turnTo(middleOf(piece));
+      if (isNight(this.hour)) {
+        void lookAtStars(this.panels, this.joined);
+        return;
+      }
+      // No stars by day. What would bring them out is the hourglass.
+      this.refuse(middleOf(piece));
+      this.show("rune.clock", middleOf(piece), 1.6, -14, 2);
+      this.panels.note(words().game.noStars);
+      return;
     }
     if (SEATS.includes(piece.name)) {
       this.seat = { piece, since: this.clock };
@@ -931,15 +1027,13 @@ export class Game {
       const left = this.island.props.filter((p) => p.sprite === "bramble").length;
       return { done: BRAMBLE_COUNT - left, of: BRAMBLE_COUNT, icon: "bramble" };
     }
-    if (!person.asks) return null;
-    const { crop, count } = person.asks;
-    return { done: Math.min(count, this.basket.get(crop) ?? 0), of: count, icon: `icon.${crop}` };
+    return null;
   }
 
   /** Every place there is can be seen from the observatory, and then travelled to. */
   private lookOut(header: string): Promise<void> {
-    for (const { id } of PLACES) this.reached.add(id);
-    return this.travel(header);
+    this.reachEverywhere();
+    return this.travel(header, words().game.wholeIsland);
   }
 
   private async talk(person: Neighbour): Promise<void> {
@@ -956,24 +1050,49 @@ export class Game {
     if (!person.teaches) return this.panels.lesson(header, [...lesson("plus"), ...lesson("minus")]);
 
     const spell = person.teaches;
-    if (!this.learned.has(spell)) {
-      const errand = this.progress(person);
-      if (errand && errand.done < errand.of)
-        return this.panels.lesson(header, [this.errand(person, spell)]);
-      if (person.asks && person.asks !== "brambles") {
-        const { crop, count } = person.asks;
-        this.basket.set(crop, (this.basket.get(crop) ?? 0) - count);
+    const pages = lesson(spell);
+    // The great tree wants its brambles cleared first; everybody else gives theirs for the asking.
+    const errand = this.progress(person);
+    if (!this.learned.has(spell) && errand && errand.done < errand.of)
+      return this.panels.lesson(header, [this.errand(person, spell)]);
+    if (!person.asks) person.quest ??= "open";
+    const quest = person.quest === "open" ? [this.setQuest(spell as Quest)] : [];
+    // Somebody who has been before is reminded what there is to do, and then how.
+    if (this.learned.has(spell)) return this.panels.lesson(header, [...quest, ...pages]);
+
+    this.learned.add(spell);
+    this.onChange();
+    this.show(`rune.${spell}`, this.mage, 2.6, -16, 2.2);
+    this.sparkle(this.mage);
+    // A moment to see it before the lesson covers it up.
+    this.busy = true;
+    await new Promise((resolve) => setTimeout(resolve, 1300));
+    this.busy = false;
+    await this.panels.lesson(header, pages);
+    // On a sheet of its own, so that it is seen by whoever closes the lesson early.
+    if (quest.length) await this.panels.lesson(header, quest);
+  }
+
+  /** Something to do with a spell at once, and all that it takes to do it. */
+  private setQuest(spell: Quest): Page {
+    if (spell === "portal") this.reached.add(GOAL);
+    if (spell === "share")
+      for (const { x, y } of BED) {
+        if (this.island.plantAt(x, y)?.stage === RIPE) continue;
+        this.island.uproot(x, y);
+        this.island.plant(x, y, "carrot", RIPE);
       }
-      this.learned.add(spell);
-      this.onChange();
-      this.show(`rune.${spell}`, this.mage, 2.6, -16, 2.2);
-      this.sparkle(this.mage);
-      // A moment to see it before the lesson covers it up.
-      this.busy = true;
-      await new Promise((resolve) => setTimeout(resolve, 1300));
-      this.busy = false;
-    }
-    await this.panels.lesson(header, lesson(spell));
+    return questOf(spell, this.panels.img.bind(this.panels), this.map, isNight(this.hour));
+  }
+
+  /** She has done what somebody hoped she would, if they had asked. */
+  private fulfil(spell: Quest): void {
+    const person = this.people.find((p) => p.teaches === spell);
+    if (person?.quest !== "open") return;
+    person.quest = "done";
+    this.hopped = this.clock;
+    this.sparkle(this.mage);
+    this.panels.note(words().quests.done(person.name));
   }
 
   /** Selling and buying, one thing after another, until the sheet is closed. */
@@ -998,7 +1117,7 @@ export class Game {
   private async sell(crop: Crop, each: number): Promise<void> {
     const held = this.basket.get(crop) ?? 0;
     const icon = this.panels.img(`icon.${crop}`, 3);
-    // Never all of it without asking: somebody else may be wanting some.
+    // Never all of it without asking: she may want to keep some.
     const amounts = [...new Set([1, 2, 5, 10, Math.min(held, 40)])].filter((n) => n <= held);
     amounts.sort((a, b) => a - b);
     const count =
@@ -1006,7 +1125,7 @@ export class Game {
         ? 1
         : Number(
             await this.panels.choose(
-              `sell ${crop}`,
+              words().game.howManyToSell(crop),
               icon,
               amounts.map((n) => ({ id: String(n), html: String(n), label: String(n) })),
             ),
@@ -1031,15 +1150,16 @@ export class Game {
   }
 
   /** What is wanted, how much of it there is, and what it earns. */
-  private errand(person: Person, spell: Spell): { html: string } {
+  private errand(person: Person, spell: Spell): Page {
     const { done, of, icon } = this.progress(person) ?? { done: 0, of: 0, icon: "" };
     const wanted = Array.from(
       { length: of },
-      (_, i) =>
-        `<span class="${i < done ? "have" : "want"}">${this.panels.img(icon, icon === "bramble" ? 1 : 2)}</span>`,
+      (_, i) => `<span class="${i < done ? "have" : "want"}">${this.panels.img(icon, 1)}</span>`,
     ).join("");
-    const how = person.asks === "brambles" ? this.panels.img("rune.minus") : "";
+    const text = words().game.clearBrambles(spell);
+    const how = this.panels.img("rune.minus");
     return {
+      text,
       html: `<div class="errand">${how}<div>${wanted}</div><svg class="arrow" viewBox="0 0 24 24"><path d="M12 3v17m-7-7l7 7 7-7"/></svg>${this.panels.img(`rune.${spell}`, 3)}</div>`,
     };
   }
@@ -1047,15 +1167,17 @@ export class Game {
   /** A rune nobody has given her yet says who has it, and where they are. */
   private async whereToLearn(spell: Spell): Promise<void> {
     const person = this.people.find((p) => p.teaches === spell);
-    if (person) await this.whereIs(person, `rune.${spell}`);
+    if (person) await this.whereIs(person, spell);
   }
 
-  private async whereIs(person: Person, icon: string): Promise<void> {
+  private async whereIs(person: Person, spell: Spell): Promise<void> {
+    const who = person.name || words().game.greatTree;
     await this.panels.map(
-      `${this.panels.img(icon)}${this.header(person)}`,
+      `${this.panels.img(`rune.${spell}`)}${this.header(person)}`,
+      words().game.canTeach(who, spell),
       this.map,
       this.whereabouts(),
-      [{ id: person.id, mark: toMark(person.x, person.y), open: true }],
+      [{ id: person.id, name: who, mark: toMark(person.x, person.y), open: true }],
     );
   }
 
@@ -1102,11 +1224,6 @@ export class Game {
 
   private refuse(at: Point): void {
     this.show("cross", at, 0.5, -4, 0.6);
-  }
-
-  private gate(): void {
-    this.show("gate", this.mage, 0, 0, 0.9);
-    this.sparkle(this.mage);
   }
 
   /** Everything that moves, for this frame. */
@@ -1186,12 +1303,14 @@ export class Game {
               : person.id === "nora"
                 ? "moon"
                 : "hand";
-    if (!person.teaches || this.learned.has(person.teaches)) return null;
+    if (!person.teaches) return null;
+    if (person.quest === "open") return `rune.${person.teaches}`;
+    if (this.learned.has(person.teaches)) return null;
     if (person.asks === "brambles")
       return this.progress(person)?.done === BRAMBLE_COUNT
         ? `rune.${person.teaches}`
         : "rune.minus";
-    return person.asks ? `icon.${person.asks.crop}` : null;
+    return null;
   }
 
   private markSquares(scene: Scene): void {
@@ -1237,9 +1356,20 @@ export class Game {
     if (this.panels.open || this.busy) return;
     this.drop();
     if (this.known.size) return this.glade.openTree();
-    await this.panels.map(this.panels.img("spirit.moss.1.sit"), this.map, this.whereabouts(), [
-      { id: "spirit", mark: toMark(SLEEPER.x, SLEEPER.y), open: true },
-    ]);
+    await this.panels.map(
+      this.panels.img("spirit.moss.1.sit"),
+      words().game.asleep,
+      this.map,
+      this.whereabouts(),
+      [
+        {
+          id: "spirit",
+          name: words().about.spirit.name,
+          mark: toMark(SLEEPER.x, SLEEPER.y),
+          open: true,
+        },
+      ],
+    );
   }
 
   private async wakeSpirit(): Promise<void> {
@@ -1253,10 +1383,15 @@ export class Game {
     this.glade.knowAll();
   }
 
+  /** Everywhere there is, whether she has been there or not. */
+  reachEverywhere(): void {
+    for (const { id } of PLACES) this.reached.add(id);
+  }
+
   /** For the browser tests: every spell, and everywhere to go with them. */
   learnEverything(): void {
     this.learnAllSpells();
-    for (const { id } of PLACES) this.reached.add(id);
+    this.reachEverywhere();
     this.onChange();
   }
 }

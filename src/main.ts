@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Marko Ivankovic
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
+import { speakAsBefore, words } from "./lang";
 import "./style.css";
 import { dressUp } from "./dresser/dresser";
 import { loadAtlas } from "./engine/atlas";
-import { Renderer, SEA } from "./engine/renderer";
-import { Game, SAMPLES } from "./game/game";
+import { Renderer, SEA, type Sky } from "./engine/renderer";
+import { Game } from "./game/game";
 import { Input } from "./input";
 import { buildRoomScene, buildScene, layRoom, layThings, place } from "./scene";
 import { Hud } from "./ui/hud";
@@ -13,6 +14,7 @@ import { Panels } from "./ui/panel";
 import { daylightAt, indoorLight, sunbeamAt } from "./world/daylight";
 import { buildIsland } from "./world/island";
 import { type Point, project, screenToGround } from "./world/iso";
+import type { Portal } from "./world/portal";
 import { shadeAt } from "./world/regions";
 import type { Ground, World } from "./world/world";
 
@@ -56,6 +58,7 @@ function drawMap(world: World): string {
 }
 
 async function start(): Promise<void> {
+  speakAsBefore();
   const canvas = document.querySelector("canvas");
   const root = document.querySelector<HTMLElement>("#ui");
   if (!canvas || !root) throw new Error("the page is incomplete");
@@ -70,12 +73,10 @@ async function start(): Promise<void> {
     root,
     panels,
     (tool) => void game.take(tool),
-    () => void (panels.open || game.chooseSums()),
     () => void game.openOptions(),
     () => void game.openTree(),
   );
-  game.onChange = () =>
-    hud.show({ ...game, known: game.known, sample: SAMPLES[game.ladder.band] ?? "" });
+  game.onChange = () => hud.show({ ...game, known: game.known });
   game.onChange();
   const input = new Input(canvas, () => panels.open);
   window.addEventListener("keydown", (event) => {
@@ -98,15 +99,22 @@ async function start(): Promise<void> {
     lost = false;
   });
 
+  /** How far it is through the portal, in world pixels. */
+  const shiftOf = ({ here, there }: Portal): Point => {
+    const [from, to] = [place(here.x, here.y, here.z), place(there.x, there.y, there.z)];
+    return { x: to.x - from.x, y: to.y - from.y };
+  };
   const target = (): Point => {
     const at = project(mage.x, mage.y, mage.z);
-    return { x: at.x, y: at.y - (game.indoors ? LIFT : 0) };
+    // Through the portal she is still where she was on the screen.
+    const by = game.portal?.passed ? shiftOf(game.portal) : { x: 0, y: 0 };
+    return { x: at.x - by.x, y: at.y - by.y - (game.indoors ? LIFT : 0) };
   };
   const focus = target();
   let marker: { at: Point; since: number } | null = null;
   game.onTravel = async () => {
     root.classList.add("travelling");
-    await new Promise((resolve) => setTimeout(resolve, 650));
+    await new Promise((resolve) => setTimeout(resolve, 490));
     root.classList.remove("travelling");
     // The camera goes through as well, or it would sweep across the island after her.
     requestAnimationFrame(() => Object.assign(focus, target()));
@@ -119,6 +127,40 @@ async function start(): Promise<void> {
     return { x: (at.x - corner.x) * scale, y: (at.y - corner.y) * scale };
   };
 
+  /** The light there is on somewhere. */
+  const skyAt = (at: Point): Sky => {
+    const daylight = daylightAt(game.hour);
+    if (game.indoors)
+      return {
+        daylight: {
+          ...daylight,
+          sky: indoorLight(game.hour, game.room.fires),
+          key: [0, 0, 0],
+          // A fire can be seen to be lit by day as well.
+          lamps: Math.max(0.2, daylight.lamps),
+        },
+        sunbeam: sunbeamAt(game.hour),
+        beyond: DARK,
+        wild: 0,
+      };
+    // By night there is less for the trees to keep out.
+    const shade = shadeAt(at.x, at.y) * (1 - 0.6 * daylight.lamps);
+    const [red, green, blue] = daylight.sky;
+    return {
+      daylight: {
+        ...daylight,
+        sky: [
+          red * (1 - shade * GLOOM[0]),
+          green * (1 - shade * GLOOM[1]),
+          blue * (1 - shade * GLOOM[2]),
+        ],
+      },
+      beyond: SEA,
+      wild: Math.max(shade, daylight.lamps),
+    };
+  };
+
+  const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
   let before = performance.now();
   const frame = (now: number) => {
     requestAnimationFrame(frame);
@@ -133,7 +175,15 @@ async function start(): Promise<void> {
       const end = press.dragged ? game.walkTo(...at) : game.tap(...at);
       marker = end && { at: end, since: now };
     }
+    const { portal } = game;
+    game.calm = calm.matches;
     game.update(seconds, screenToGround(input.steer.x, input.steer.y));
+    if (portal?.passed && !game.portal) {
+      // It has filled the screen: what was seen through it is where we are.
+      const by = shiftOf(portal);
+      focus.x += by.x;
+      focus.y += by.y;
+    }
     if (!mage.travelling) marker = null;
 
     const ease = 1 - Math.exp(-seconds * 7);
@@ -161,36 +211,23 @@ async function start(): Promise<void> {
       const step = Math.floor((now - marker.since) / 110) % MARKER_FRAMES;
       scene.moving.add(atlas.get("marker"), spot.x, spot.y, spot.depth + 3, step);
     }
-    const daylight = daylightAt(game.hour);
-    // By night there is less for the trees to keep out.
-    const shade = game.indoors ? 0 : shadeAt(mage.x, mage.y) * (1 - 0.6 * daylight.lamps);
-    renderer.render(scene, renderer.corner(focus.x, focus.y), Math.floor(now / 170), {
-      ...(game.indoors
+    // Until it is all there is, she is seen through the portal, and this is still the near side.
+    const from = game.portal?.passed ? game.portal.here : mage;
+    renderer.render(
+      scene,
+      renderer.corner(focus.x, focus.y),
+      now / 1000,
+      skyAt(from),
+      game.portal
         ? {
-            daylight: {
-              ...daylight,
-              sky: indoorLight(game.hour, room.fires),
-              key: [0, 0, 0] as const,
-              // A fire can be seen to be lit by day as well.
-              lamps: Math.max(0.2, daylight.lamps),
-            },
-            sunbeam: sunbeamAt(game.hour),
-            beyond: DARK,
-            wild: 0,
+            ...place(game.portal.here.x, game.portal.here.y, game.portal.here.z),
+            size: game.portal.size,
+            widened: game.portal.widened,
+            shift: shiftOf(game.portal),
+            sky: skyAt(game.portal.there),
           }
-        : {
-            daylight: {
-              ...daylight,
-              sky: daylight.sky.map((c, i) => c * (1 - shade * (GLOOM[i] ?? 0))) as [
-                number,
-                number,
-                number,
-              ],
-            },
-            beyond: SEA,
-            wild: Math.max(shade, daylight.lamps),
-          }),
-    });
+        : undefined,
+    );
   };
   requestAnimationFrame(frame);
 
@@ -205,5 +242,7 @@ async function start(): Promise<void> {
 
 start().catch((error: unknown) => {
   console.error(error);
+  const sorry = document.querySelector(".sorry");
+  if (sorry) sorry.textContent = words().sorry;
   document.body.classList.add("failed");
 });
